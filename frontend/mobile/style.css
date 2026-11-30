@@ -448,44 +448,9 @@
     color: var(--text-strong);
 }
 
-.m-danger {
-    margin-top: 18px;
-    padding-top: 14px;
-    border-top: 1px solid var(--danger-border-soft);
-}
-
-.m-danger summary {
-    color: var(--danger);
-    font-size: 13px;
-    cursor: pointer;
-    user-select: none;
-}
-
-.m-danger-text {
-    margin-top: 8px;
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.5;
-}
-
-.m-danger label {
-    display: block;
-    margin-top: 12px;
-    color: var(--text-muted);
-    font-size: 12px;
-}
-
-.m-danger input {
-    margin-top: 6px;
-}
-
-.m-danger .error {
-    margin-top: 10px;
-}
-
 .m-danger-btn {
     width: 100%;
-    margin-top: 14px;
+    margin-top: 22px;
     background: var(--danger-strong);
     font-size: 13px;
     font-weight: 600;
@@ -865,14 +830,6 @@
 
 .m-logout-btn:hover {
     background: var(--danger-overlay);
-    color: var(--danger-soft);
-}
-
-.m-profile-dialog .m-danger {
-    text-align: left;
-}
-
-.m-profile-dialog .m-danger summary:hover {
     color: var(--danger-soft);
 }
 

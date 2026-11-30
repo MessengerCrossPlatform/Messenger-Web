@@ -195,42 +195,9 @@
 /* ============================
    Удаление аккаунта в профиле
    ============================ */
-.profile-danger {
-    margin-top: 22px;
-    padding-top: 14px;
-    border-top: 1px solid var(--danger-border-soft);
-    text-align: left;
-}
-
-.profile-danger summary {
-    color: var(--danger);
-    font-size: 13px;
-    cursor: pointer;
-    user-select: none;
-}
-
-.profile-danger summary:hover {
-    color: var(--danger-soft);
-}
-
-.profile-danger-text {
-    margin-top: 8px;
-    color: var(--text-muted);
-    font-size: 12px;
-    line-height: 1.5;
-}
-
-.profile-danger .field {
-    margin-top: 12px;
-}
-
-.profile-danger .error {
-    margin-top: 10px;
-}
-
 .btn-danger {
     width: 100%;
-    margin-top: 14px;
+    margin-top: 22px;
     padding: 10px 16px;
     background: var(--danger-strong);
     color: #fff;

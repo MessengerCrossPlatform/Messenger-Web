@@ -21,12 +21,7 @@ export const Profile = {
         this.avatarButton.onclick = () => this.avatarInput.click();
         this.avatarInput.onchange = (e) => this.uploadAvatar(e.target);
 
-        AccountDeletion.init({
-            passwordId: "profile-delete-password",
-            phraseId: "profile-delete-phrase",
-            buttonId: "profile-delete-confirm",
-            errorId: "profile-delete-error"
-        });
+        AccountDeletion.init({ buttonId: "profile-delete-confirm" });
 
         // Календарь не должен предлагать будущие даты
         document.getElementById("profile-birth").max = new Date().toISOString().slice(0, 10);
@@ -53,8 +48,6 @@ export const Profile = {
         this.modal.classList.add("open");
         this.modal.setAttribute("aria-hidden", "false");
         UI.hideError("profile-error");
-        document.getElementById("profile-danger").open = false;
-        AccountDeletion.reset();
 
         // Сразу показываем ник из сессии, остальное подгрузим
         this.dirty = false;

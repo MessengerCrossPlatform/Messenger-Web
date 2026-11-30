@@ -23,8 +23,6 @@ from websockets.exceptions import ConnectionClosed
 BASE = (os.getenv("MESSENGER_TEST_BASE") or "http://localhost:8000").rstrip("/")
 WS = BASE.replace("https://", "wss://").replace("http://", "ws://")
 
-CONFIRM = "УДАЛИТЬ АККАУНТ"
-
 # Это интеграционные тесты: им нужен живой сервер и PostgreSQL. Под pytest
 # они пропускаются, чтобы обычный прогон не зависел от окружения. Прямой
 # запуск файла (python backend/tests/test_account_delete.py) работает как раньше.
@@ -53,13 +51,10 @@ def register_and_login(nickname_suffix: str = "") -> dict:
     return resp[1]
 
 
-def delete_account(token: str, password: str = "pw123456", phrase: str = CONFIRM):
-    return api(
-        "POST",
-        "/api/account/delete",
-        {"password": password, "confirmation_phrase": phrase},
-        token=token,
-    )
+def delete_account(token: str):
+    # Подтверждение спрашивает интерфейс, поэтому телу запроса здесь нечего
+    # передавать: достаточно действующего токена.
+    return api("POST", "/api/account/delete", token=token)
 
 
 def test_delete_account_flow():
@@ -122,6 +117,15 @@ async def test_websocket_disconnected_on_delete():
     async with websockets.connect(f"{WS}/ws/{a['user_id']}?token={a['access_token']}") as sock:
         await asyncio.sleep(0.5)
 
+        # При подключении сервер присылает presence о самом пользователе:
+        # так синхронизируются его вкладки. Вычитываем стартовые события,
+        # иначе они маскируют закрытие сокета после удаления.
+        while True:
+            try:
+                await asyncio.wait_for(sock.recv(), timeout=0.3)
+            except asyncio.TimeoutError:
+                break
+
         # Удаляем аккаунт — соединение должно закрыться, а не остаться висеть
         delete_account(a["access_token"])
 
@@ -164,36 +168,6 @@ async def test_ws_rejects_deleted_user():
     print("test_ws_rejects_deleted_user: OK")
 
 
-def test_wrong_confirmation_phrase():
-    """Неверная контрольная фраза → 400, аккаунт не удалён."""
-    a = register_and_login("phrase")
-
-    try:
-        delete_account(a["access_token"], phrase="НЕВЕРНАЯ ФРАЗА")
-        assert False, "Ожидалась ошибка 400"
-    except urllib.error.HTTPError as e:
-        assert e.code == 400
-
-    # Аккаунт всё ещё активен — можно войти
-    api("POST", "/api/login", {"username": a["username"][1:], "password": "pw123456"})
-    print("test_wrong_confirmation_phrase: OK")
-
-
-def test_wrong_password():
-    """Неверный пароль → 400, аккаунт не удалён."""
-    a = register_and_login("pwd")
-
-    try:
-        delete_account(a["access_token"], password="wrongpassword")
-        assert False, "Ожидалась ошибка 400"
-    except urllib.error.HTTPError as e:
-        assert e.code == 400
-
-    # Аккаунт всё ещё активен — можно войти
-    api("POST", "/api/login", {"username": a["username"][1:], "password": "pw123456"})
-    print("test_wrong_password: OK")
-
-
 def test_login_with_deleted_user_401():
     """Удалённый пользователь не может войти — 401 без раскрытия деталей."""
     a = register_and_login("login")
@@ -214,8 +188,6 @@ def test_login_with_deleted_user_401():
 
 if __name__ == "__main__":
     test_delete_account_flow()
-    test_wrong_confirmation_phrase()
-    test_wrong_password()
     test_login_with_deleted_user_401()
     asyncio.run(test_websocket_disconnected_on_delete())
     asyncio.run(test_ws_rejects_deleted_user())

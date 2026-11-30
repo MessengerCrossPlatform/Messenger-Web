@@ -67,14 +67,6 @@ class WallpaperResponse(BaseModel):
     url: str
 
 
-class AccountDeleteRequest(BaseModel):
-    """Запрос на безвозвратное удаление аккаунта."""
-
-    password: str
-    confirmation_phrase: str
-    two_fa_token: str | None = None
-
-
 class ContactCreate(BaseModel):
     username: str
 

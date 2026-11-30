@@ -291,13 +291,7 @@ export const API = {
         });
     },
 
-    deleteAccount(password, confirmationPhrase) {
-        return this.request("/api/account/delete", {
-            method: "POST",
-            body: JSON.stringify({
-                password,
-                confirmation_phrase: confirmationPhrase
-            })
-        });
+    deleteAccount() {
+        return this.request("/api/account/delete", { method: "POST" });
     }
 };

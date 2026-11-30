@@ -5,10 +5,10 @@
 -- is_favorite просто удаляются вместе со столбцом — в чатах сообщения
 -- остаются как обычные.
 
-ALTER TABLE messages ADD COLUMN edited_at TIMESTAMP DEFAULT NULL;
-ALTER TABLE messages ADD COLUMN forwarded_from_nickname VARCHAR(30) DEFAULT NULL;
-ALTER TABLE messages ADD COLUMN reply_to_nickname VARCHAR(30) DEFAULT NULL;
-ALTER TABLE messages ADD COLUMN reply_to_text TEXT DEFAULT NULL;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited_at TIMESTAMP DEFAULT NULL;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS forwarded_from_nickname VARCHAR(30) DEFAULT NULL;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_nickname VARCHAR(30) DEFAULT NULL;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_text TEXT DEFAULT NULL;
 
 DROP INDEX IF EXISTS idx_messages_favorites;
 ALTER TABLE messages DROP COLUMN IF EXISTS is_favorite;

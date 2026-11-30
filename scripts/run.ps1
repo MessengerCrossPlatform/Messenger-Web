@@ -60,7 +60,17 @@ if (-not $ready) { throw "PostgreSQL не поднялся. Смотри: docker
 Write-Host "    [ok] база отвечает" -ForegroundColor Green
 
 # ---------------------------------------------------------------
-# 2. Сервер
+# 2. Миграции
+# ---------------------------------------------------------------
+# Как и при деплое: доводим схему до актуальной. Повторный запуск безопасен —
+# уже применённые файлы учитываются в schema_migrations.
+Write-Host "==> Применяю миграции" -ForegroundColor Cyan
+& $venvPython (Join-Path $ProjectDir "backend\migrate.py")
+if ($LASTEXITCODE -ne 0) { throw "Не удалось применить миграции к базе" }
+Write-Host "    [ok] схема актуальна" -ForegroundColor Green
+
+# ---------------------------------------------------------------
+# 3. Сервер
 # ---------------------------------------------------------------
 Write-Host "==> Запускаю сервер на порту $Port" -ForegroundColor Cyan
 Write-Host ("    Слушаю: {0}:{1}" -f $ListenHost, $Port) -ForegroundColor Gray

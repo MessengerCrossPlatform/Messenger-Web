@@ -140,34 +140,6 @@
                           placeholder="Пара слов о себе"></textarea>
             </label>
 
-            <details id="profile-danger" class="m-danger">
-                <summary>Удаление аккаунта</summary>
-                <p class="m-danger-text">
-                    Аккаунт и личные данные будут удалены безвозвратно, восстановить
-                    их после подтверждения нельзя. Сообщения в общих чатах останутся
-                    от «Удалённого пользователя».
-                </p>
-
-                <label>
-                    Пароль
-                    <input type="password" id="profile-delete-password"
-                           autocomplete="current-password" placeholder="Текущий пароль">
-                </label>
-
-                <label>
-                    Контрольная фраза
-                    <input type="text" id="profile-delete-phrase"
-                           autocomplete="off" spellcheck="false"
-                           placeholder="УДАЛИТЬ АККАУНТ">
-                </label>
-
-                <p id="profile-delete-error" class="error hidden"></p>
-
-                <button type="button" id="profile-delete-confirm" class="m-danger-btn">
-                    Удалить аккаунт навсегда
-                </button>
-            </details>
-
             <p id="profile-error" class="error hidden m-profile-error"></p>
 
             <div class="m-modal-actions">
@@ -175,6 +147,10 @@
                 <button type="button" id="profile-close" class="m-secondary-btn">Закрыть</button>
                 <button type="button" id="profile-save">Сохранить</button>
             </div>
+
+            <button type="button" id="profile-delete-confirm" class="m-danger-btn">
+                Удалить аккаунт
+            </button>
         </div>
     </div>
 

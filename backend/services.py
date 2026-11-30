@@ -7,7 +7,6 @@ from sqlalchemy import and_, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
-import auth
 import media
 import models
 import schemas
@@ -18,7 +17,6 @@ from constants import FAVORITES_CHAT_ID, FAVORITES_TITLE
 # Константы удаления аккаунта
 # ==========================================
 
-CONFIRM_PHRASE = "УДАЛИТЬ АККАУНТ"
 DELETED_DISPLAY_NAME = "Удалённый пользователь"
 
 
@@ -27,38 +25,18 @@ DELETED_DISPLAY_NAME = "Удалённый пользователь"
 # ==========================================
 
 
-def schedule_delete_account(
-    db: Session,
-    user: models.User,
-    password: str,
-    confirmation_phrase: str,
-    two_fa_token: str | None = None,
-) -> models.User:
+def schedule_delete_account(db: Session, user: models.User) -> models.User:
     """Помечает аккаунт удалённым (tombstone) и ставит задачу на физическую очистку.
 
-    Идемпотентен: повторный вызов на уже удалённом аккаунте не создаёт новую джобу.
+    Подтверждение запрашивает интерфейс, поэтому здесь дополнительных проверок
+    нет: достаточно действующей сессии. Идемпотентен — повторный вызов на уже
+    удалённом аккаунте не создаёт новую джобу.
     """
     if user.deleted_at is not None:
         # Уже удалён — ничего не дублируем.
         return user
 
-    # 1. Пароль
-    if not auth.verify_password(password, user.password_hash):
-        raise HTTPException(status_code=400, detail="Неверный пароль")
-
-    # 2. Контрольная фраза — защита от случайного нажатия
-    if confirmation_phrase.strip() != CONFIRM_PHRASE:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Контрольная фраза не совпадает. Напишите ровно: {CONFIRM_PHRASE}",
-        )
-
-    # 3. 2FA (заглушка — подключить реальную проверку при внедрении 2FA)
-    if two_fa_token is not None:
-        if not _verify_two_fa(user.id, two_fa_token):
-            raise HTTPException(status_code=401, detail="Неверный код 2FA")
-
-    # 4. Транзакция: мягкое удаление + outbox-джоба
+    # Транзакция: мягкое удаление + outbox-джоба
     user.deleted_at = datetime.now(timezone.utc)
     user.deleted_reason = "user_requested"
     # Учётные данные и персональные данные стираем сразу, не дожидаясь
@@ -76,11 +54,6 @@ def schedule_delete_account(
     db.refresh(user)
 
     return user
-
-
-def _verify_two_fa(user_id: int, token: str) -> bool:
-    """Заглушка проверки 2FA. Реализовать при подключении реального 2FA-провайдера."""
-    return True
 
 
 # ==========================================

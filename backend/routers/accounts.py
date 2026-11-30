@@ -145,24 +145,18 @@ async def upload_wallpaper(
 
 @router.post("/account/delete")
 def delete_account(
-    payload: schemas.AccountDeleteRequest,
     background_tasks: BackgroundTasks,
     current_user: models.User = Depends(auth.get_current_user),
     db: Session = Depends(get_db),
 ):
     """Безвозвратное удаление аккаунта.
 
-    Требует пароля и контрольной фразы «УДАЛИТЬ АККАУНТ».
-    Аккаунт переходит в состояние deleted (tombstone), сессии инвалидируются,
-    запускается фоновая физическая очистка данных.
+    Достаточно действующей сессии: пользователь подтверждает действие
+    в диалоговом окне интерфейса. Аккаунт переходит в состояние deleted
+    (tombstone), сессии инвалидируются, запускается фоновая физическая
+    очистка данных.
     """
-    user = services.schedule_delete_account(
-        db,
-        current_user,
-        payload.password,
-        payload.confirmation_phrase,
-        payload.two_fa_token,
-    )
+    user = services.schedule_delete_account(db, current_user)
 
     # Ответ отдаём сразу, а сокеты закрываем следом: клиент уже не должен
     # получать новые события, даже если соединение успело установиться раньше.

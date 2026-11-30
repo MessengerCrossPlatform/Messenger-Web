@@ -26,6 +26,7 @@ export const CONFIG = {
 // Абсолютные пути: страницы лежат на разной глубине, относительные путались бы
 export const PATHS = {
     LOGIN: "/login.html",
+    REGISTER: "/login.html?mode=register",
     DESKTOP: "/desktop/index.html",
     MOBILE_CHATS: "/mobile/chats.html",
     MOBILE_CHAT: "/mobile/chat.html"

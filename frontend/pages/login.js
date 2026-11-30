@@ -19,7 +19,10 @@ const LoginPage = {
         document.getElementById("tab-login").onclick = () => this.setMode("login");
         document.getElementById("tab-register").onclick = () => this.setMode("register");
         document.getElementById("auth-form").onsubmit = (e) => this.submit(e);
-        this.setMode("login");
+
+        // После удаления аккаунта возвращаемся сразу на вкладку регистрации.
+        const mode = new URLSearchParams(window.location.search).get("mode");
+        this.setMode(mode === "register" ? "register" : "login");
     },
 
     setMode(mode) {

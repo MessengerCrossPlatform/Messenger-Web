@@ -64,7 +64,7 @@ export const Session = {
         localStorage.setItem(CONFIG.STORAGE.THEME, theme === "light" ? "light" : "dark");
     },
 
-    logout() {
+    logout(redirectTo = PATHS.LOGIN) {
         // Удаляем только данные сессии. Тема, обои и масштаб — настройки
         // браузера, они должны переживать выход из аккаунта.
         localStorage.removeItem(CONFIG.STORAGE.TOKEN);
@@ -72,7 +72,7 @@ export const Session = {
         localStorage.removeItem(CONFIG.STORAGE.USERNAME);
         localStorage.removeItem(CONFIG.STORAGE.NICKNAME);
         localStorage.removeItem(CONFIG.STORAGE.AVATAR);
-        window.location.replace(PATHS.LOGIN);
+        window.location.replace(redirectTo);
     },
 
     requireAuth() {
