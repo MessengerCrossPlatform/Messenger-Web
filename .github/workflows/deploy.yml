@@ -22,6 +22,16 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      - name: Public health check
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            curl -sS -o /dev/null -w 'public health: %{http_code} %{time_total}s\n' \
+              --max-time 10 "http://$SSH_HOST:8000/api/health" || true
+          done
+
       - name: Deploy over SSH
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -48,6 +58,22 @@ jobs:
 
           cd /root/Messenger
           echo "Было: $(git rev-parse --short HEAD)"
+
+          echo "== Диагностика до деплоя =="
+          uptime || true
+          systemctl show messenger \
+            -p ActiveState,SubState,MainPID,NRestarts,ExecMainStatus,MemoryCurrent,CPUUsageNSec \
+            || true
+          ps -eo pid,pcpu,pmem,stat,etime,comm --sort=-pcpu | head -n 12 || true
+          ss -ltnp 2>/dev/null | grep -E ':8000|:8001|:8080' || true
+          free -m || true
+          df -h / || true
+          grep -E "ERROR|Traceback|Exception|Event loop|Killed|OOM" uvicorn.log 2>/dev/null \
+            | grep -vE "token=|Authorization|password" | tail -n 40 || true
+          for i in 1 2 3; do
+            curl -sS -o /dev/null -w 'local health before: %{http_code} %{time_total}s\n' \
+              --max-time 5 http://127.0.0.1:8000/api/health || true
+          done
 
           # Репозиторий переехал в организацию MessengerCrossPlatform.
           # Старый адрес andreyvol2005/Messenger теперь указывает на другой
