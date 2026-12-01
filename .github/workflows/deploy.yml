@@ -49,6 +49,11 @@ jobs:
           cd /root/Messenger
           echo "Было: $(git rev-parse --short HEAD)"
 
+          # Репозиторий переехал в организацию MessengerCrossPlatform.
+          # Старый адрес andreyvol2005/Messenger теперь указывает на другой
+          # проект, поэтому каждый деплой явно задаёт актуальный remote.
+          git remote set-url origin https://github.com/MessengerCrossPlatform/Messenger-Web.git
+
           git fetch --prune origin main
           NEW_COMMIT=$(git rev-parse origin/main)
           echo "Новый коммит: $(git log -1 --oneline "$NEW_COMMIT")"
