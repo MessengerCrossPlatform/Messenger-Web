@@ -103,6 +103,25 @@ cd backend && ../.venv/bin/uvicorn main:app --host 0.0.0.0
 `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`; все необязательные, умолчания
 зашиты в `backend/database.py` и `backend/auth.py`.
 
+### Push-уведомления (необязательно)
+
+Сервер отправляет уведомления через Firebase Cloud Messaging HTTP v1.
+Нужны переменные окружения:
+
+```bash
+export FIREBASE_SERVICE_ACCOUNT_JSON=/path/to/service-account.json
+export FIREBASE_PROJECT_ID=messenger-xxxxx   # необязательно
+```
+
+Сервисный аккаунт создаётся в Firebase Console → Project settings →
+Service accounts. После обновления зависимостей примените миграцию:
+
+```bash
+.venv/bin/python backend/migrate.py
+```
+
+Без этих настроек push просто не отправляются, остальное работает как обычно.
+
 ## Как устроено
 
 - `backend/routers` только разбирают запросы, вся логика и работа с базой — в `services.py`.
@@ -152,6 +171,8 @@ cd backend && ../.venv/bin/uvicorn main:app --host 0.0.0.0
 | DELETE | `/api/messages/{message_id}` | удалить своё сообщение или копию из «Избранного» |
 | POST | `/api/messages/batch-delete` | удалить несколько своих сообщений (`message_ids`) |
 | POST | `/api/messages/forward` | переслать сообщения в выбранные чаты (`message_ids`, `chat_ids`, `keep_reply`) |
+| POST | `/api/push/devices` | зарегистрировать FCM-токен устройства (`token`, `platform`) |
+| DELETE | `/api/push/devices` | отвязать FCM-токен (`token`) |
 | POST | `/api/messages/{message_id}/view` | отметить уникальный просмотр поста канала |
 | POST | `/api/account/delete` | удалить аккаунт |
 | WS | `/ws/{user_id}?token=...` | real-time: сообщения, правки, удаления, статусы, присутствие и «печатает» |

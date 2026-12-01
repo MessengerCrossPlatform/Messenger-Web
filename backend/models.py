@@ -117,3 +117,16 @@ class Contact(Base):
     __tablename__ = "contacts"
     user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     contact_user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+
+
+class DeviceToken(Base):
+    """FCM-токен устройства. Один токен принадлежит одному пользователю."""
+
+    __tablename__ = "device_tokens"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    token = Column(Text, unique=True, nullable=False)
+    platform = Column(String(16), nullable=False, default="android")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

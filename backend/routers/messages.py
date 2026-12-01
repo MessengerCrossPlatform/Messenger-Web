@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 import events
 import media
 import models
+import push
 import schemas
 import services
 from auth import get_current_user
@@ -78,6 +79,19 @@ def send_message(
     event = events.build_event(result, payload.chat_id, result.sender_nickname or current_user.nickname)
     background_tasks.add_task(events.publish, recipients, event)
 
+    # Push получают все, кроме автора. Отправка идёт после ответа и не
+    # задерживает HTTP-запрос, даже если Firebase отвечает медленно.
+    push_recipients = [user_id for user_id in recipients if user_id != current_user.id]
+    background_tasks.add_task(
+        push.notify_new_message,
+        push_recipients,
+        payload.chat_id,
+        result.sender_nickname or current_user.nickname,
+        result.text,
+        result.media_url,
+        result.id,
+    )
+
     return result
 
 
@@ -120,6 +134,17 @@ async def upload_image(
     event = events.build_event(result, chat_id, result.sender_nickname or current_user.nickname)
     background_tasks.add_task(events.publish, recipients, event)
 
+    push_recipients = [user_id for user_id in recipients if user_id != current_user.id]
+    background_tasks.add_task(
+        push.notify_new_message,
+        push_recipients,
+        chat_id,
+        result.sender_nickname or current_user.nickname,
+        result.text,
+        result.media_url,
+        result.id,
+    )
+
     return result
 
 
@@ -145,6 +170,15 @@ def forward_messages(
         recipients = _action_recipients(db, current_user, msg.chat_id)
         event = events.build_response_event("message", msg)
         background_tasks.add_task(events.publish, recipients, event)
+        background_tasks.add_task(
+            push.notify_new_message,
+            [user_id for user_id in recipients if user_id != current_user.id],
+            msg.chat_id,
+            msg.sender_nickname or current_user.nickname,
+            msg.text,
+            msg.media_url,
+            msg.id,
+        )
 
     return results
 

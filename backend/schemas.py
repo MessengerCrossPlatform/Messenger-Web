@@ -195,6 +195,15 @@ class ReceiptUpdate(BaseModel):
     message_id: int
 
 
+class PushDeviceCreate(BaseModel):
+    token: str
+    platform: str = "android"
+
+
+class PushDeviceDelete(BaseModel):
+    token: str
+
+
 class PresenceResponse(BaseModel):
     # id связанных пользователей, у которых сейчас есть открытый WebSocket
     online: list[int]

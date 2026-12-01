@@ -19,6 +19,7 @@ from sqlalchemy import select, text
 from starlette.concurrency import run_in_threadpool
 
 import models
+import push
 from database import SessionLocal
 
 logger = logging.getLogger("jobs")
@@ -52,7 +53,7 @@ async def _remove_from_search_index(user_id: int) -> None:
 
 async def _revoke_push_tokens(user_id: int) -> None:
     """Отзывает push-токены и устройства пользователя."""
-    # await push_service.revoke_all_for_user(user_id)
+    await run_in_threadpool(push.revoke_all_for_user, user_id)
     logger.info("Push: токены пользователя %d отозваны", user_id)
 
 

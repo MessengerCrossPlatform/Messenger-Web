@@ -142,6 +142,20 @@ CREATE TABLE contacts (
 );
 
 -- ====================================================
+-- 6. Push-уведомления
+-- ====================================================
+-- FCM-токен устройства. Токен уникален: при смене аккаунта на телефоне
+-- он переходит новому владельцу.
+CREATE TABLE device_tokens (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token TEXT NOT NULL UNIQUE,
+    platform VARCHAR(16) NOT NULL DEFAULT 'android',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ====================================================
 -- Индексы
 -- ====================================================
 CREATE INDEX idx_messages_chat_created ON messages(chat_id, created_at DESC);
@@ -151,6 +165,7 @@ CREATE INDEX idx_messages_sender ON messages(sender_id);
 CREATE INDEX idx_chat_members_user ON chat_members(user_id);
 CREATE INDEX idx_message_views_user ON message_views(user_id);
 CREATE INDEX idx_contacts_user ON contacts(user_id);
+CREATE INDEX idx_device_tokens_user ON device_tokens(user_id);
 -- Частичный индекс: обычный idx_messages_chat_created избранное не покрывает.
 -- Сортировка идёт по времени, поэтому владелец входит в ключ индекса.
 CREATE INDEX idx_messages_favorites
@@ -178,7 +193,7 @@ AFTER INSERT ON messages
 FOR EACH ROW EXECUTE FUNCTION update_chat_last_message();
 
 -- ====================================================
--- 6. Учёт миграций
+-- 7. Учёт миграций
 -- ====================================================
 -- Таблицу также создаёт backend/migrate.py для уже существующих баз.
 -- Здесь она нужна, чтобы db.sh reset мог вернуть данные вместе с историей.

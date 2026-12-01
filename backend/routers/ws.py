@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import datetime, timezone
 
@@ -8,10 +9,37 @@ from starlette.concurrency import run_in_threadpool
 import auth
 import events
 import models
+import push
 import services
 from database import SessionLocal
 
 router = APIRouter(tags=["websocket"])
+
+# Push отправляется из фоновой задачи, чтобы медленный Firebase не задерживал
+# обработку сообщений в сокете. Ссылки держим до завершения: иначе сборщик
+# мусора может убрать задачу до отправки.
+_push_tasks: set[asyncio.Task] = set()
+
+
+async def _push_message(
+    recipients: list[int],
+    sender_id: int,
+    chat_id: int,
+    event: dict,
+) -> None:
+    try:
+        await run_in_threadpool(
+            push.notify_new_message,
+            [user_id for user_id in recipients if user_id != sender_id],
+            chat_id,
+            event.get("sender_nickname"),
+            event.get("text"),
+            event.get("media_url"),
+            event.get("id"),
+        )
+    except Exception:
+        pass
+
 
 # Обработчик сокета асинхронный, а SQLAlchemy здесь синхронная. Любой запрос
 # к базе прямо в корутине остановил бы event loop, и пока он идёт, ждали бы
@@ -196,6 +224,10 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int, token: str = ""
                     await events.manager.send_error(websocket, first)
                     continue
                 await events.publish(first, second)
+                if first and second:
+                    task = asyncio.create_task(_push_message(first, user_id, chat_id, second))
+                    _push_tasks.add(task)
+                    task.add_done_callback(_push_tasks.discard)
         except WebSocketDisconnect:
             pass
         finally:
