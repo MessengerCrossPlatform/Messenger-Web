@@ -37,12 +37,26 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
         run: |
           set -euo pipefail
 
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
           chmod 600 "$HOME/.ssh/deploy_key"
+
+          # Сервисный аккаунт Firebase нужен backend/push.py для FCM HTTP v1.
+          # Секрет не печатаем: файл уходит на сервер только по scp.
+          if [ -n "${FIREBASE_SERVICE_ACCOUNT_JSON:-}" ]; then
+            install -m 600 /dev/null "$RUNNER_TEMP/firebase-service-account.json"
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+            scp -i "$HOME/.ssh/deploy_key" \
+                -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=accept-new \
+                -o ConnectTimeout=20 \
+                "$RUNNER_TEMP/firebase-service-account.json" \
+                "$SSH_USER@$SSH_HOST:/root/firebase-service-account.json"
+          fi
 
           # ServerAliveInterval не даёт промежуточному NAT закрыть соединение,
           # пока на сервере молча выполняется долгая операция (например, миграция).
@@ -58,6 +72,22 @@ jobs:
 
           cd /root/Messenger
           echo "Было: $(git rev-parse --short HEAD)"
+
+          # FCM: путь к сервисному аккаунту Firebase передаём сервису через
+          # systemd drop-in. Если секрета нет — убираем старую настройку,
+          # чтобы приложение не падало на отсутствующем файле.
+          FIREBASE_CONF=/etc/systemd/system/messenger.service.d/firebase.conf
+          if [ -s /root/firebase-service-account.json ]; then
+            chmod 600 /root/firebase-service-account.json
+            mkdir -p "$(dirname "$FIREBASE_CONF")"
+            printf '%s\n' \
+              '[Service]' \
+              'Environment=FIREBASE_SERVICE_ACCOUNT_JSON=/root/firebase-service-account.json' \
+              > "$FIREBASE_CONF"
+          else
+            rm -f "$FIREBASE_CONF"
+          fi
+          systemctl daemon-reload
 
           echo "== Диагностика до деплоя =="
           uptime || true
