@@ -156,6 +156,11 @@ jobs:
 
           systemctl restart messenger
 
+          # Проверяем, что push.py видит сервисный аккаунт Firebase.
+          # Печатаем только флаг, без ключей и путей.
+          PYTHONPATH=backend ./backend/venv/bin/python -c \
+            "import push; print('FCM configured:', push.configured())"
+
           # /api/health проверяет только, что uvicorn жив. Логин с заведомо
           # неверным паролем должен вернуть 401: это значит, что запрос дошёл
           # до таблицы users и схема совпадает с кодом. При старой схеме будет 500.
