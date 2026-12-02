@@ -156,10 +156,18 @@ jobs:
 
           systemctl restart messenger
 
-          # Проверяем, что push.py видит сервисный аккаунт Firebase.
-          # Печатаем только флаг, без ключей и путей.
-          PYTHONPATH=backend ./backend/venv/bin/python -c \
-            "import push; print('FCM configured:', push.configured())"
+          # Проверяем, что сервис получил путь к аккаунту Firebase.
+          # Секреты не печатаем: только наличие файла и переменной.
+          FCM_PATH=$(systemctl show messenger -p Environment --value \
+            | tr ' ' '\n' | sed -n 's/^FIREBASE_SERVICE_ACCOUNT_JSON=//p' | head -n1)
+          if [ -n "$FCM_PATH" ] && [ -s "$FCM_PATH" ]; then
+            echo "FCM: сервисный аккаунт на месте"
+            FIREBASE_SERVICE_ACCOUNT_JSON="$FCM_PATH" PYTHONPATH=backend \
+              ./backend/venv/bin/python -c \
+                "import push; print('FCM: push.py видит аккаунт:', push.configured())"
+          else
+            echo "FCM: push выключен (нет пути или файла аккаунта)"
+          fi
 
           # /api/health проверяет только, что uvicorn жив. Логин с заведомо
           # неверным паролем должен вернуть 401: это значит, что запрос дошёл
