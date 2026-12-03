@@ -130,3 +130,22 @@ class DeviceToken(Base):
     platform = Column(String(16), nullable=False, default="android")
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class WebPushSubscription(Base):
+    """Подписка браузера на Web Push.
+
+    Endpoint выдаёт push-сервис браузера, ключи p256dh/auth нужны для
+    шифрования payload. Один endpoint принадлежит одному пользователю:
+    при входе другого аккаунта в том же браузере подписка переходит к нему.
+    """
+
+    __tablename__ = "web_push_subscriptions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    endpoint = Column(Text, unique=True, nullable=False)
+    p256dh = Column(Text, nullable=False)
+    auth = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

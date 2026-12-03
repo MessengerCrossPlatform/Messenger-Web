@@ -17,6 +17,7 @@ import { Menu } from "./menu.js";
 import { Profile } from "./profile.js";
 import { Sidebar } from "./sidebar.js";
 import { PeerInfo } from "./peer-info.js";
+import { WebPush } from "../shared/web-push.js";
 
 document.addEventListener("DOMContentLoaded", () => {
     if (!Session.requireAuth()) return;
@@ -51,4 +52,5 @@ document.addEventListener("DOMContentLoaded", () => {
     Sidebar.init();
     PeerInfo.init();
     Chat.init();
+    WebPush.sync();
 });

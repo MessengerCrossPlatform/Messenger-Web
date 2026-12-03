@@ -30,9 +30,16 @@ import urllib.parse
 import urllib.request
 
 import jwt
+from sqlalchemy import inspect
 
 import models
 from database import SessionLocal
+
+try:
+    from pywebpush import WebPushException, webpush
+except ImportError:  # локальная установка без Web Push: остальное работает
+    WebPushException = Exception  # type: ignore[assignment, misc]
+    webpush = None  # type: ignore[assignment]
 
 logger = logging.getLogger("messenger.push")
 
@@ -45,6 +52,9 @@ _account_loaded = False
 _account: dict | None = None
 _access_token: str | None = None
 _access_expires_at = 0.0
+
+_vapid_loaded = False
+_vapid: dict | None = None
 
 
 def _load_account() -> dict | None:
@@ -84,8 +94,56 @@ def _load_account() -> dict | None:
         return _account
 
 
+def _load_vapid() -> dict | None:
+    """Читает VAPID-ключи Web Push один раз за жизнь процесса.
+
+    Ожидается JSON с полями private_key, public_key и subject. private_key —
+    base64url-представление 32-байтного ключа P-256, public_key — такой же
+    base64url для несжатой точки (65 байт). Формат понимает pywebpush.
+    """
+    global _vapid_loaded, _vapid
+    if _vapid_loaded:
+        return _vapid
+    with _lock:
+        if _vapid_loaded:
+            return _vapid
+        _vapid_loaded = True
+
+        raw = os.getenv("WEB_PUSH_VAPID_JSON") or os.getenv("WEB_PUSH_VAPID")
+        if not raw:
+            return None
+
+        try:
+            text = raw.strip()
+            if text.startswith("{"):
+                data = json.loads(text)
+            else:
+                with open(text, encoding="utf-8") as handle:
+                    data = json.load(handle)
+        except (OSError, ValueError) as error:
+            logger.warning("Не удалось прочитать ключи Web Push: %s", error)
+            return None
+
+        if not data.get("private_key") or not data.get("public_key"):
+            logger.warning("В ключах Web Push нет private_key/public_key")
+            return None
+
+        data.setdefault("subject", "mailto:admin@example.com")
+        _vapid = data
+        return _vapid
+
+
 def configured() -> bool:
     return _load_account() is not None
+
+
+def web_configured() -> bool:
+    return webpush is not None and _load_vapid() is not None
+
+
+def web_public_key() -> str | None:
+    vapid = _load_vapid()
+    return vapid.get("public_key") if vapid else None
 
 
 def _access_token_for(account: dict) -> str | None:
@@ -195,11 +253,61 @@ def _send_to_token(project_id: str, access_token: str, token: str, title: str, b
         return "error"
 
 
+def _send_web_push(
+    endpoint: str,
+    p256dh: str,
+    auth: str,
+    title: str,
+    body: str,
+    data: dict,
+) -> str:
+    """Отправляет Web Push в браузер.
+
+    Возвращает "ok", "invalid" (подписка отозвана) или "error" (временная
+    ошибка — подписку надо сохранить).
+    """
+    if webpush is None:
+        return "error"
+
+    vapid = _load_vapid()
+    if not vapid:
+        return "error"
+
+    payload = {"title": title, "body": body, **data}
+    try:
+        webpush(
+            subscription_info={
+                "endpoint": endpoint,
+                "keys": {"p256dh": p256dh, "auth": auth},
+            },
+            data=json.dumps(payload, ensure_ascii=False),
+            vapid_private_key=vapid["private_key"],
+            vapid_claims={"sub": vapid["subject"]},
+            ttl=3600,
+            timeout=10,
+            headers={"Urgency": "high"},
+        )
+        return "ok"
+    except WebPushException as error:
+        response = getattr(error, "response", None)
+        status = getattr(response, "status_code", None)
+        if status in (404, 410):
+            return "invalid"
+        logger.warning("Web Push ответил %s", status or "ошибкой")
+        return "error"
+    except Exception as error:
+        logger.warning("Web Push недоступен: %s", error)
+        return "error"
+
+
 def revoke_all_for_user(user_id: int) -> None:
-    """Удаляет все push-токены пользователя (выход/удаление аккаунта)."""
+    """Удаляет все push-токены и подписки пользователя (выход/удаление)."""
     db = SessionLocal()
     try:
         db.query(models.DeviceToken).filter(models.DeviceToken.user_id == user_id).delete(synchronize_session=False)
+        db.query(models.WebPushSubscription).filter(models.WebPushSubscription.user_id == user_id).delete(
+            synchronize_session=False
+        )
         db.commit()
     except Exception as error:
         db.rollback()
@@ -221,26 +329,35 @@ def notify_new_message(
         return
 
     account = _load_account()
-    if account is None:
-        return
-
-    project_id = os.getenv("FIREBASE_PROJECT_ID") or account.get("project_id")
-    if not project_id:
-        logger.warning("Не задан FIREBASE_PROJECT_ID, push пропущен")
-        return
-
-    access_token = _access_token_for(account)
-    if not access_token:
-        return
+    project_id = None
+    access_token = None
+    if account is not None:
+        project_id = os.getenv("FIREBASE_PROJECT_ID") or account.get("project_id")
+        if project_id:
+            access_token = _access_token_for(account)
+        else:
+            logger.warning("Не задан FIREBASE_PROJECT_ID, push на телефоны пропущен")
 
     db = SessionLocal()
     try:
-        rows = db.query(models.DeviceToken).filter(models.DeviceToken.user_id.in_(recipient_ids)).all()
-        tokens = [(row.id, row.token) for row in rows]
+        token_rows = (
+            db.query(models.DeviceToken).filter(models.DeviceToken.user_id.in_(recipient_ids)).all()
+            if access_token
+            else []
+        )
+        tokens = [(row.id, row.token) for row in token_rows]
+        web_rows = []
+        # Локальная база может не знать о подписках: Web Push тогда просто
+        # пропускаем, доставка на телефоны продолжает работать.
+        if inspect(db.get_bind()).has_table(models.WebPushSubscription.__tablename__):
+            web_rows = (
+                db.query(models.WebPushSubscription).filter(models.WebPushSubscription.user_id.in_(recipient_ids)).all()
+            )
+        web_subscriptions = [(row.id, row.endpoint, row.p256dh, row.auth) for row in web_rows]
     finally:
         db.close()
 
-    if not tokens:
+    if not tokens and not web_subscriptions:
         return
 
     title = (sender_nickname or "Messenger").strip() or "Messenger"
@@ -255,17 +372,29 @@ def notify_new_message(
     payload = {"chat_id": chat_id, "message_id": message_id, "title": title, "body": body}
 
     invalid_ids: list[int] = []
-    for row_id, token in tokens:
-        status = _send_to_token(project_id, access_token, token, title, body, payload)
-        if status == "invalid":
-            invalid_ids.append(row_id)
+    if access_token and project_id:
+        for row_id, token in tokens:
+            status = _send_to_token(project_id, access_token, token, title, body, payload)
+            if status == "invalid":
+                invalid_ids.append(row_id)
 
-    if invalid_ids:
+    invalid_web_ids: list[int] = []
+    for row_id, endpoint, p256dh, auth in web_subscriptions:
+        status = _send_web_push(endpoint, p256dh, auth, title, body, payload)
+        if status == "invalid":
+            invalid_web_ids.append(row_id)
+
+    if invalid_ids or invalid_web_ids:
         cleanup = SessionLocal()
         try:
-            cleanup.query(models.DeviceToken).filter(models.DeviceToken.id.in_(invalid_ids)).delete(
-                synchronize_session=False
-            )
+            if invalid_ids:
+                cleanup.query(models.DeviceToken).filter(models.DeviceToken.id.in_(invalid_ids)).delete(
+                    synchronize_session=False
+                )
+            if invalid_web_ids:
+                cleanup.query(models.WebPushSubscription).filter(
+                    models.WebPushSubscription.id.in_(invalid_web_ids)
+                ).delete(synchronize_session=False)
             cleanup.commit()
         except Exception as error:
             cleanup.rollback()

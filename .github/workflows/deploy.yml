@@ -38,6 +38,7 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          WEB_PUSH_VAPID_JSON: ${{ secrets.WEB_PUSH_VAPID_JSON }}
         run: |
           set -euo pipefail
 
@@ -56,6 +57,18 @@ jobs:
                 -o ConnectTimeout=20 \
                 "$RUNNER_TEMP/firebase-service-account.json" \
                 "$SSH_USER@$SSH_HOST:/root/firebase-service-account.json"
+          fi
+
+          # Web Push: ключи VAPID нужны backend/push.py. Секрет не печатаем.
+          if [ -n "${WEB_PUSH_VAPID_JSON:-}" ]; then
+            install -m 600 /dev/null "$RUNNER_TEMP/web-push-vapid.json"
+            printf '%s' "$WEB_PUSH_VAPID_JSON" > "$RUNNER_TEMP/web-push-vapid.json"
+            scp -i "$HOME/.ssh/deploy_key" \
+                -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=accept-new \
+                -o ConnectTimeout=20 \
+                "$RUNNER_TEMP/web-push-vapid.json" \
+                "$SSH_USER@$SSH_HOST:/root/web-push-vapid.json"
           fi
 
           # ServerAliveInterval не даёт промежуточному NAT закрыть соединение,
@@ -87,9 +100,21 @@ jobs:
           else
             rm -f "$FIREBASE_CONF"
           fi
+          WEB_PUSH_CONF=/etc/systemd/system/messenger.service.d/web-push.conf
+          if [ -s /root/web-push-vapid.json ]; then
+            chmod 600 /root/web-push-vapid.json
+            mkdir -p "$(dirname "$WEB_PUSH_CONF")"
+            printf '%s\n' \
+              '[Service]' \
+              'Environment=WEB_PUSH_VAPID_JSON=/root/web-push-vapid.json' \
+              > "$WEB_PUSH_CONF"
+          else
+            rm -f "$WEB_PUSH_CONF"
+          fi
           systemctl daemon-reload
 
           echo "== Диагностика до деплоя =="
+
           uptime || true
           systemctl show messenger \
             -p ActiveState,SubState,MainPID,NRestarts,ExecMainStatus,MemoryCurrent,CPUUsageNSec \
@@ -109,6 +134,71 @@ jobs:
           # Старый адрес andreyvol2005/Messenger теперь указывает на другой
           # проект, поэтому каждый деплой явно задаёт актуальный remote.
           git remote set-url origin https://github.com/MessengerCrossPlatform/Messenger-Web.git
+
+          # Web Push требует HTTPS: service worker и Push API недоступны
+          # по HTTP. Выпускаем сертификат Let's Encrypt для sslip-домена,
+          # который всегда указывает на этот сервер.
+          WEB_DOMAIN=92-63-97-79.sslip.io
+          WEB_ROOT=/var/www/html
+          mkdir -p "$WEB_ROOT/.well-known/acme-challenge"
+          cat > /etc/nginx/sites-available/messenger-web-push <<EOF
+          server {
+              listen 80;
+              listen [::]:80;
+              server_name $WEB_DOMAIN;
+              location /.well-known/acme-challenge/ {
+                  root $WEB_ROOT;
+              }
+              location / {
+                  return 301 https://\$host\$request_uri;
+              }
+          }
+          EOF
+          ln -sf /etc/nginx/sites-available/messenger-web-push /etc/nginx/sites-enabled/messenger-web-push
+          nginx -t
+          systemctl reload nginx
+
+          if [ ! -s "/etc/letsencrypt/live/$WEB_DOMAIN/fullchain.pem" ]; then
+            certbot certonly --webroot -w "$WEB_ROOT" -d "$WEB_DOMAIN" \
+              --non-interactive --agree-tos --register-unsafely-without-email \
+              --keep-until-expiring --deploy-hook "systemctl reload nginx"
+          fi
+
+          cat > /etc/nginx/sites-available/messenger-web-push <<EOF
+          server {
+              listen 80;
+              listen [::]:80;
+              server_name $WEB_DOMAIN;
+              location /.well-known/acme-challenge/ {
+                  root $WEB_ROOT;
+              }
+              location / {
+                  return 301 https://\$host\$request_uri;
+              }
+          }
+
+          server {
+              listen 443 ssl;
+              listen [::]:443 ssl;
+              server_name $WEB_DOMAIN;
+              ssl_certificate /etc/letsencrypt/live/$WEB_DOMAIN/fullchain.pem;
+              ssl_certificate_key /etc/letsencrypt/live/$WEB_DOMAIN/privkey.pem;
+              location / {
+                  proxy_pass http://127.0.0.1:8000;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade \$http_upgrade;
+                  proxy_set_header Connection "upgrade";
+                  proxy_set_header Host \$host;
+                  proxy_set_header X-Real-IP \$remote_addr;
+                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto \$scheme;
+                  proxy_read_timeout 3600s;
+              }
+          }
+          EOF
+          nginx -t
+          systemctl reload nginx
+          echo "Web Push: HTTPS на https://$WEB_DOMAIN"
 
           git fetch --prune origin main
           NEW_COMMIT=$(git rev-parse origin/main)
@@ -168,6 +258,19 @@ jobs:
           else
             echo "FCM: push выключен (нет пути или файла аккаунта)"
           fi
+
+          # Web Push: проверяем только наличие ключей, значения не печатаем.
+          VAPID_PATH=$(systemctl show messenger -p Environment --value \
+            | tr ' ' '\n' | sed -n 's/^WEB_PUSH_VAPID_JSON=//p' | head -n1)
+          if [ -n "$VAPID_PATH" ] && [ -s "$VAPID_PATH" ]; then
+            echo "Web Push: ключи VAPID на месте"
+          else
+            echo "Web Push выключен (нет ключей VAPID)"
+          fi
+
+          # HTTPS-проверка: страница должна открываться с валидным сертификатом.
+          curl -sS -o /dev/null -w 'https: %{http_code}\n' \
+            "https://$WEB_DOMAIN/" || true
 
           # /api/health проверяет только, что uvicorn жив. Логин с заведомо
           # неверным паролем должен вернуть 401: это значит, что запрос дошёл

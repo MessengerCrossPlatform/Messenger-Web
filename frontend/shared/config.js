@@ -19,7 +19,9 @@ export const CONFIG = {
         WALLPAPER: "messenger_wallpaper",
         SCALE: "messenger_scale",
         DESIGN: "messenger_design",
-        DESIGN_OPTIONS: "messenger_design_options"
+        DESIGN_OPTIONS: "messenger_design_options",
+        WEB_PUSH_ENABLED: "messenger_web_push_enabled",
+        WEB_PUSH_ENDPOINT: "messenger_web_push_endpoint"
     }
 };
 
