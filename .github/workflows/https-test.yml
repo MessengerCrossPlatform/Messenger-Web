@@ -1,0 +1,63 @@
+name: HTTPS test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check Let's Encrypt for sslip.io
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/deploy_key"
+          ssh -i "$HOME/.ssh/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          DOMAIN=92-63-97-79.sslip.io
+          mkdir -p /var/www/html/.well-known/acme-challenge
+          echo "opencode-acme-ok" > /var/www/html/.well-known/acme-challenge/opencode-test
+          cat > /etc/nginx/sites-available/opencode-acme-test <<EOF
+          server {
+              listen 80;
+              listen [::]:80;
+              server_name $DOMAIN;
+              location /.well-known/acme-challenge/ {
+                  root /var/www/html;
+              }
+              location / {
+                  return 404;
+              }
+          }
+          EOF
+          ln -sf /etc/nginx/sites-available/opencode-acme-test /etc/nginx/sites-enabled/opencode-acme-test
+          nginx -t
+          systemctl reload nginx
+          echo "=== http test from server ==="
+          curl -sS -o /dev/null -w 'local: %{http_code}\n' "http://$DOMAIN/.well-known/acme-challenge/opencode-test" || true
+          echo "=== http test from runner ==="
+          # (runner curl is outside this remote block; use the server's public IP)
+          echo "=== certbot staging ==="
+          certbot certonly --webroot -w /var/www/html -d "$DOMAIN" \
+            --staging --non-interactive --agree-tos --register-unsafely-without-email \
+            --keep-until-expiring --deploy-hook "systemctl reload nginx" 2>&1 | tail -40 || true
+          echo "=== certificates ==="
+          certbot certificates 2>&1 | sed -n '1,80p' || true
+          echo "=== cleanup staging cert ==="
+          certbot delete --cert-name "$DOMAIN" --non-interactive 2>&1 | tail -10 || true
+          rm -f /etc/nginx/sites-enabled/opencode-acme-test /etc/nginx/sites-available/opencode-acme-test
+          rm -f /var/www/html/.well-known/acme-challenge/opencode-test
+          nginx -t
+          systemctl reload nginx
+          REMOTE
+          echo "=== public http test ==="
+          curl -sS -o /dev/null -w 'public: %{http_code}\n' "http://92-63-97-79.sslip.io/.well-known/acme-challenge/opencode-test" || true
