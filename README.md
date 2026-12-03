@@ -1,6 +1,8 @@
 <h1 align="center">Messenger</h1>
 
-![Переписка в десктопной версии в браузере](docs/desktop-chat.png)
+<img width="2048" height="1024" alt="image" src="https://github.com/user-attachments/assets/3b76bfd0-d26c-49e9-9718-de94c0a8d029" />
+
+
 
 <div align="center">
 
@@ -70,78 +72,6 @@
 - **Бэкенд:** Python 3.10+, FastAPI, SQLAlchemy, PostgreSQL 16, JWT + bcrypt, WebSocket.
 - **Фронтенд:** HTML, CSS, JavaScript (ES-модули), без сборщика и зависимостей.
 - **Инфраструктура:** Docker для локальной базы, GitHub Actions и systemd на сервере.
-
-## Запуск
-
-Windows — нужны Python 3.10+ и Docker Desktop (PostgreSQL поднимется в контейнере):
-
-```powershell
-# разово: venv, зависимости, база, схема из init.sql
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-
-# база + сервер на http://localhost:8000
-powershell -ExecutionPolicy Bypass -File scripts\run.ps1
-```
-
-Скрипты идемпотентны: повторный запуск доделает недостающее и не тронет данные.
-Другой порт — `scripts\run.ps1 -Port 8080`.
-
-macOS / Linux:
-
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -r backend/requirements.txt
-
-psql -d postgres -c "CREATE ROLE messenger_user LOGIN PASSWORD 'pass';"
-psql -d postgres -c "CREATE DATABASE messenger_db OWNER messenger_user;"
-psql "postgresql://messenger_user:pass@localhost:5432/messenger_db" -f init.sql
-
-cd backend && ../.venv/bin/uvicorn main:app --host 0.0.0.0
-```
-
-Открыть http://localhost:8000. Конфигурация — переменные `SECRET_KEY`, `DB_USER`,
-`DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`; все необязательные, умолчания
-зашиты в `backend/database.py` и `backend/auth.py`.
-
-### Push-уведомления (необязательно)
-
-Сервер отправляет уведомления через Firebase Cloud Messaging HTTP v1.
-Нужны переменные окружения:
-
-```bash
-export FIREBASE_SERVICE_ACCOUNT_JSON=/path/to/service-account.json
-export FIREBASE_PROJECT_ID=messenger-xxxxx   # необязательно
-```
-
-Сервисный аккаунт создаётся в Firebase Console → Project settings →
-Service accounts. После обновления зависимостей примените миграцию:
-
-```bash
-.venv/bin/python backend/migrate.py
-```
-
-Без этих настроек push просто не отправляются, остальное работает как обычно.
-
-## Как устроено
-
-- `backend/routers` только разбирают запросы, вся логика и работа с базой — в `services.py`.
-- `frontend/shared` — общий слой (API-клиент, сессия, WebSocket, рендер сообщений),
-  `frontend/desktop` и `frontend/mobile` — два интерфейса поверх него.
-- Сообщение уходит обычным `POST /api/messages` и попадёт в базу, даже если сокет отвалился;
-  рассылка участникам — уже после сохранения. Правка и удаление приходят событиями
-  `message_edited` и `message_deleted`, поэтому открытая лента обновляется без перезагрузки.
-- Цитата ответа хранится снимком (`reply_to_nickname`, `reply_to_text`), а не только
-  ссылкой: оригинал можно удалить, и цитата останется. Пересылка создаёт отдельные
-  копии в каждом целевом чате и подписывает их немедленным отправителем оригинала.
-- Онлайн — это открытый WebSocket в памяти процесса. Сервер шлёт `presence` только
-  при переходе 0 → 1 и 1 → 0 сокет, а `GET /api/presence` отдаёт начальный снимок
-  после загрузки или переподключения. Несколько вкладок не дают ложных событий.
-- Время последней активности пишется в `users.last_seen_at` при подключении и
-  отключении сокета. «Печатает...» — эфемерное событие `typing` участникам чата:
-  сервер его не хранит, клиент гасит индикатор по таймауту, а ник автора приходит
-  в самом событии — поэтому в группе видно, кто именно набирает текст.
-- Схему новой базы создаёт `init.sql`, живую обновляют файлы из `migrations/` —
-  при деплое они применяются автоматически, в одной транзакции.
 
 ## API
 
