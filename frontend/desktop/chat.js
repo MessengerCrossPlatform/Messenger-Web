@@ -36,6 +36,7 @@ export const Chat = {
     // Последние отметки по чатам: событие может прийти раньше, чем ответ
     // на отправку добавит сообщение в DOM. Тогда применим их после рендера.
     statusBounds: new Map(),
+    chats: [],
 
     async init() {
         MessageActions.init({
@@ -111,6 +112,20 @@ export const Chat = {
         });
 
         await this.loadChats();
+        await this.openChatFromQuery();
+    },
+
+    // Уведомление открывает /desktop/index.html?chat=N. После загрузки списка
+    // находим чат и показываем его, чтобы клик по push вёл сразу в переписку.
+    async openChatFromQuery() {
+        const raw = new URLSearchParams(window.location.search).get("chat");
+        if (raw === null) return;
+
+        const chatId = Number(raw);
+        if (!Number.isInteger(chatId)) return;
+
+        const chat = (this.chats || []).find((item) => item.id === chatId);
+        if (chat) await this.openChatFromResponse(chat);
     },
 
     // Параметры общего рендера: классы десктопа, выбор и контекстные действия.
@@ -211,6 +226,7 @@ export const Chat = {
         try {
             const { chats } = await API.getChats();
             if (generation !== this.chatsLoadGeneration) return;
+            this.chats = chats;
 
             list.innerHTML = "";
             if (!chats.length) {

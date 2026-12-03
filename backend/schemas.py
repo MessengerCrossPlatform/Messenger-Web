@@ -204,6 +204,20 @@ class PushDeviceDelete(BaseModel):
     token: str
 
 
+class WebPushKeys(BaseModel):
+    p256dh: str
+    auth: str
+
+
+class WebPushSubscriptionCreate(BaseModel):
+    endpoint: str
+    keys: WebPushKeys
+
+
+class WebPushSubscriptionDelete(BaseModel):
+    endpoint: str
+
+
 class PresenceResponse(BaseModel):
     # id связанных пользователей, у которых сейчас есть открытый WebSocket
     online: list[int]

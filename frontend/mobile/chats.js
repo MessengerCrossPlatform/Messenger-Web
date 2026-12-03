@@ -9,6 +9,7 @@ import { Session } from "../shared/session.js";
 import { Settings } from "../shared/settings.js";
 import { UI } from "../shared/ui.js";
 import { UserSearch } from "../shared/user-search.js";
+import { WebPush } from "../shared/web-push.js";
 import { GroupCreate } from "../shared/group-create.js";
 import { ChannelCatalog, ChannelCreate } from "../shared/channels.js";
 import { Contacts } from "./contacts.js";
@@ -21,6 +22,7 @@ export const MobileChats = {
 
         Preferences.applyAll();
         Settings.init();
+        WebPush.sync();
 
         GroupCreate.init({
             onCreated: (chat) => {

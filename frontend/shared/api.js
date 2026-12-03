@@ -291,6 +291,24 @@ export const API = {
         });
     },
 
+    getWebPushKey() {
+        return this.request("/api/push/web/key");
+    },
+
+    registerWebPush(subscription) {
+        return this.request("/api/push/web", {
+            method: "POST",
+            body: JSON.stringify(subscription)
+        });
+    },
+
+    unregisterWebPush(endpoint) {
+        return this.request("/api/push/web", {
+            method: "DELETE",
+            body: JSON.stringify({ endpoint })
+        });
+    },
+
     deleteAccount() {
         return this.request("/api/account/delete", { method: "POST" });
     }

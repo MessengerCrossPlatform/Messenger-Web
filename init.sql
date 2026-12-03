@@ -155,6 +155,18 @@ CREATE TABLE device_tokens (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Подписка браузера на Web Push: endpoint и ключи шифрования выдаёт
+-- push-сервис браузера. Endpoint уникален, как и FCM-токен.
+CREATE TABLE web_push_subscriptions (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- ====================================================
 -- Индексы
 -- ====================================================
@@ -166,6 +178,7 @@ CREATE INDEX idx_chat_members_user ON chat_members(user_id);
 CREATE INDEX idx_message_views_user ON message_views(user_id);
 CREATE INDEX idx_contacts_user ON contacts(user_id);
 CREATE INDEX idx_device_tokens_user ON device_tokens(user_id);
+CREATE INDEX idx_web_push_subscriptions_user ON web_push_subscriptions(user_id);
 -- Частичный индекс: обычный idx_messages_chat_created избранное не покрывает.
 -- Сортировка идёт по времени, поэтому владелец входит в ключ индекса.
 CREATE INDEX idx_messages_favorites

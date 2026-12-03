@@ -10,6 +10,7 @@ import { Session } from "./session.js";
 import { Theme } from "./theme.js";
 import { UI } from "./ui.js";
 import { Validation } from "./validation.js";
+import { WebPush } from "./web-push.js";
 
 const FIELD_CONFIG = {
     username: {
@@ -113,6 +114,15 @@ const TEMPLATE = `
                         <span>Настройки чатов</span>
                     </button>
                     <button type="button" class="settings-nav-item"
+                            data-settings-tab="notifications" role="tab"
+                            aria-selected="false" aria-controls="settings-panel-notifications">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                            <path d="M13.7 21a2 2 0 0 1-3.4 0"></path>
+                        </svg>
+                        <span>Уведомления</span>
+                    </button>
+                    <button type="button" class="settings-nav-item"
                             data-settings-tab="scale" role="tab"
                             aria-selected="false" aria-controls="settings-panel-scale">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -214,6 +224,31 @@ const TEMPLATE = `
                         </div>
                     </section>
 
+                    <section id="settings-panel-notifications" class="settings-panel hidden"
+                             data-settings-panel="notifications" role="tabpanel"
+                             aria-labelledby="settings-tab-notifications">
+                        <h3 class="settings-panel-title">Уведомления</h3>
+
+                        <div class="settings-card">
+                            <div class="settings-card-head">
+                                <div>
+                                    <div class="settings-card-title">Push-уведомления в браузере</div>
+                                    <p class="settings-card-hint">Приходят, когда Messenger закрыт или эта вкладка не в фокусе.</p>
+                                </div>
+                            </div>
+                            <p id="settings-push-hint" class="settings-card-hint">Проверяем поддержку…</p>
+                            <div class="settings-actions-row">
+                                <button type="button" id="settings-push-enable" class="settings-btn-primary">
+                                    Включить
+                                </button>
+                                <button type="button" id="settings-push-disable" class="settings-btn-ghost hidden">
+                                    Выключить
+                                </button>
+                            </div>
+                            <p id="settings-push-error" class="error hidden"></p>
+                        </div>
+                    </section>
+
                     <section id="settings-panel-scale" class="settings-panel hidden"
                              data-settings-panel="scale" role="tabpanel"
                              aria-labelledby="settings-tab-scale">
@@ -309,6 +344,9 @@ export const Settings = {
         this.wallpaperInput.onchange = (event) => this.uploadWallpaper(event.target);
         document.getElementById("settings-wallpaper-remove").onclick = () => this.removeWallpaper();
 
+        document.getElementById("settings-push-enable").onclick = () => this.enablePush();
+        document.getElementById("settings-push-disable").onclick = () => this.disablePush();
+
         this.scaleInput.addEventListener("input", () => {
             const value = Preferences.applyScale(this.scaleInput.value);
             this.scaleValue.textContent = `${value}%`;
@@ -340,6 +378,7 @@ export const Settings = {
         this.renderDesign();
         this.renderChatSettings();
         this.renderScale();
+        this.renderPush();
         this.closeEditors();
         UI.hideError("settings-profile-error");
         UI.hideError("settings-wallpaper-error");
@@ -766,6 +805,73 @@ export const Settings = {
         Preferences.applyWallpaper("");
         this.renderChatSettings();
         UI.toast("Обои убраны");
+    },
+
+    async renderPush() {
+        const hint = document.getElementById("settings-push-hint");
+        const enable = document.getElementById("settings-push-enable");
+        const disable = document.getElementById("settings-push-disable");
+        if (!hint || !enable || !disable) return;
+
+        UI.hideError("settings-push-error");
+        let status;
+        try {
+            status = await WebPush.status();
+        } catch (err) {
+            hint.textContent = "Не удалось проверить уведомления";
+            enable.classList.add("hidden");
+            disable.classList.add("hidden");
+            return;
+        }
+
+        this.pushStatus = status;
+        enable.classList.toggle("hidden", status.subscribed || !status.supported);
+        disable.classList.toggle("hidden", !status.subscribed);
+
+        if (status.subscribed) {
+            hint.textContent = "Push-уведомления включены для этого браузера.";
+        } else if (!status.supported) {
+            hint.textContent = WebPush.unsupportedMessage();
+        } else if (status.permission === "denied") {
+            hint.textContent = "Уведомления запрещены. Разрешите их в настройках сайта и обновите страницу.";
+        } else if (status.iosNeedsInstall) {
+            hint.textContent = "На iPhone добавьте сайт на экран «Домой» и откройте его оттуда.";
+        } else {
+            hint.textContent = "Можно включить: браузер спросит разрешение на уведомления.";
+        }
+    },
+
+    async enablePush() {
+        const button = document.getElementById("settings-push-enable");
+        if (button) button.disabled = true;
+        UI.hideError("settings-push-error");
+
+        try {
+            await WebPush.enable();
+            await this.renderPush();
+            UI.toast("Уведомления включены");
+        } catch (err) {
+            UI.showError("settings-push-error", err.message);
+            await this.renderPush();
+        } finally {
+            if (button) button.disabled = false;
+        }
+    },
+
+    async disablePush() {
+        const button = document.getElementById("settings-push-disable");
+        if (button) button.disabled = true;
+        UI.hideError("settings-push-error");
+
+        try {
+            await WebPush.disable();
+            await this.renderPush();
+            UI.toast("Уведомления выключены");
+        } catch (err) {
+            UI.showError("settings-push-error", err.message);
+        } finally {
+            if (button) button.disabled = false;
+        }
     },
 
     renderScale() {

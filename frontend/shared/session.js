@@ -65,6 +65,24 @@ export const Session = {
     },
 
     logout(redirectTo = PATHS.LOGIN) {
+        // Отвязываем push-подписку от уходящего аккаунта. Саму подписку
+        // браузера не трогаем: при входе другого пользователя sync()
+        // зарегистрирует её заново. keepalive переживает переход на логин.
+        const token = this.token();
+        const endpoint = localStorage.getItem(CONFIG.STORAGE.WEB_PUSH_ENDPOINT);
+        if (token && endpoint) {
+            fetch("/api/push/web", {
+                method: "DELETE",
+                headers: {
+                    "Authorization": `Bearer ${token}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ endpoint }),
+                keepalive: true
+            }).catch(() => {});
+        }
+        localStorage.removeItem(CONFIG.STORAGE.WEB_PUSH_ENDPOINT);
+
         // Удаляем только данные сессии. Тема, обои и масштаб — настройки
         // браузера, они должны переживать выход из аккаунта.
         localStorage.removeItem(CONFIG.STORAGE.TOKEN);

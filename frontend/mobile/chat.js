@@ -9,6 +9,7 @@ import { Presence } from "../shared/presence.js";
 import { Realtime } from "../shared/realtime.js";
 import { Session } from "../shared/session.js";
 import { UI } from "../shared/ui.js";
+import { WebPush } from "../shared/web-push.js";
 import { GroupInfo } from "../shared/group-info.js";
 import { ChannelBar, ChannelInfo } from "../shared/channels.js";
 import {
@@ -42,6 +43,7 @@ export const MobileChat = {
         if (!Session.requireAuth()) return;
 
         Preferences.applyAll();
+        WebPush.sync();
 
         // Без id (например, заход вручную) — возвращаем к списку
         const raw = new URLSearchParams(window.location.search).get("id");
