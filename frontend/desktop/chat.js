@@ -95,8 +95,16 @@ export const Chat = {
             const data = event.detail || {};
             if (Number(data.chat_id) === this.currentChatId) {
                 this.refreshCurrentChat();
+                MessageActions.onChatUpdated(this.currentChatId);
             }
             this.refreshList();
+        });
+
+        document.addEventListener("messenger:presence", (event) => {
+            const data = event.detail || {};
+            if (!data.online && data.last_seen_at === null) {
+                MessageActions.onAccountDeleted();
+            }
         });
 
         document.addEventListener("messenger:message-edited", (event) => {
@@ -195,10 +203,12 @@ export const Chat = {
     onStatus(status) {
         this.statusBounds.set(status.chat_id, {
             delivered: status.last_delivered_message_id || 0,
-            read: status.last_read_message_id || 0
+            read: status.last_read_message_id || 0,
+            receipts: Array.isArray(status.receipts) ? status.receipts : null
         });
         if (status.chat_id !== this.currentChatId) return;
         this.applyCachedStatuses(status.chat_id);
+        MessageActions.onReceiptsUpdated(status.chat_id);
     },
 
     applyCachedStatuses(chatId) {
@@ -207,7 +217,8 @@ export const Chat = {
         updateMessageStatuses(
             document.getElementById("messages"),
             bounds.delivered,
-            bounds.read
+            bounds.read,
+            bounds.receipts
         );
     },
 
@@ -384,6 +395,7 @@ export const Chat = {
         }
 
         const box = document.getElementById("messages");
+        this.statusBounds.delete(chatId);
         await loadMessageHistory(box, chatId, this.messageOptions());
         this.applyCachedStatuses(chatId);
         // Открыли чат — всё входящее в ленте получено и (в видимой вкладке) прочитано.

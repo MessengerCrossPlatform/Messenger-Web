@@ -202,6 +202,11 @@
     text-align: center;
 }
 
+.ma-menu-icon-checks {
+    font-size: 11px;
+    letter-spacing: -2px;
+}
+
 .ma-menu-item.danger .ma-menu-icon {
     color: var(--danger-soft);
 }
@@ -585,4 +590,66 @@
         -webkit-touch-callout: none;
         user-select: none;
     }
+}
+
+/* ============================
+   Список прочитавших сообщение
+   ============================ */
+.ma-readers-list {
+    min-height: 52px;
+    max-height: 46vh;
+    margin-top: 12px;
+    overflow-y: auto;
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.ma-reader-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border-soft);
+}
+
+.ma-reader-item:last-child {
+    border-bottom: none;
+}
+
+.ma-reader-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 13px;
+}
+
+.ma-reader-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.ma-reader-name {
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ma-reader-username {
+    color: var(--text-muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ma-readers-empty {
+    padding: 20px 14px;
+    color: var(--text-muted);
+    font-size: 13px;
+    text-align: center;
 }

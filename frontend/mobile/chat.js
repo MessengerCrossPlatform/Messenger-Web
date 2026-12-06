@@ -39,6 +39,7 @@ export const MobileChat = {
     // отметки после того, как сообщение появится в DOM.
     statusDelivered: 0,
     statusRead: 0,
+    statusReceipts: null,
 
     async init() {
         if (!Session.requireAuth()) return;
@@ -138,7 +139,19 @@ export const MobileChat = {
         // Аватарку собеседника обновили — перечитываем данные чата
         document.addEventListener("messenger:avatar-updated", () => this.loadTitle());
         // Группу переименовали, сменили аватар или состав участников
-        document.addEventListener("messenger:chat-updated", () => this.loadTitle());
+        document.addEventListener("messenger:chat-updated", (event) => {
+            const data = event.detail || {};
+            if (Number(data.chat_id) === this.chatId) {
+                MessageActions.onChatUpdated(this.chatId);
+            }
+            this.loadTitle();
+        });
+        document.addEventListener("messenger:presence", (event) => {
+            const data = event.detail || {};
+            if (!data.online && data.last_seen_at === null) {
+                MessageActions.onAccountDeleted();
+            }
+        });
         document.addEventListener("messenger:message-edited", (event) => {
             MessageActions.onMessageEdited(event.detail || {});
         });
@@ -208,14 +221,17 @@ export const MobileChat = {
         if (status.chat_id !== this.chatId) return;
         this.statusDelivered = status.last_delivered_message_id || 0;
         this.statusRead = status.last_read_message_id || 0;
+        this.statusReceipts = Array.isArray(status.receipts) ? status.receipts : null;
         this.applyCachedStatuses();
+        MessageActions.onReceiptsUpdated(status.chat_id);
     },
 
     applyCachedStatuses() {
         updateMessageStatuses(
             document.getElementById("messages"),
             this.statusDelivered,
-            this.statusRead
+            this.statusRead,
+            this.statusReceipts
         );
     },
 
@@ -499,6 +515,9 @@ export const MobileChat = {
 
     async loadMessages() {
         const box = document.getElementById("messages");
+        this.statusDelivered = 0;
+        this.statusRead = 0;
+        this.statusReceipts = null;
         await loadMessageHistory(box, this.chatId, this.messageOptions());
         this.applyCachedStatuses();
         // Открыли чат — всё входящее в ленте получено и (в видимой вкладке) прочитано.

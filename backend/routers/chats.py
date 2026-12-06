@@ -18,22 +18,33 @@ def _publish_receipt(
     db: Session,
     chat_id: int,
     user_id: int,
+    *,
+    notify_actor: bool = False,
 ) -> None:
-    """Сообщает собеседникам, что мы получили или прочитали их сообщения.
+    """Сообщает собеседникам актуальные отметки доставки и прочтения в чате.
 
-    Каждому получателю отправляем минимум по остальным участникам: в личном
-    чате это отметка собеседника, в группе — «доставлено/прочитано всеми».
+    Для каждого получателя отправляем максимум по остальным активным участникам
+    (в группе сообщение становится доставленным/прочитанным, когда до него дошёл
+    хотя бы один собеседник) и точный снимок receipts.
     """
-    members = db.query(models.ChatMember).filter(models.ChatMember.chat_id == chat_id).all()
+    members = services.active_receipt_members(db, chat_id)
     for recipient in members:
-        if recipient.user_id == user_id:
+        if not notify_actor and recipient.user_id == user_id:
             continue
         others = [m for m in members if m.user_id != recipient.user_id]
-        if not others:
+        if not others and not notify_actor:
             continue
-        delivered = min((m.last_delivered_message_id or 0) for m in others)
-        read = min((m.last_read_message_id or 0) for m in others)
-        event = events.build_receipt_event(chat_id, user_id, delivered, read)
+        delivered = max((m.delivered for m in others), default=0)
+        read = max((m.read for m in others), default=0)
+        receipts = [
+            {
+                "user_id": m.user_id,
+                "last_delivered_message_id": m.delivered,
+                "last_read_message_id": m.read,
+            }
+            for m in others
+        ]
+        event = events.build_receipt_event(chat_id, user_id, delivered, read, receipts=receipts)
         background_tasks.add_task(events.publish, [recipient.user_id], event)
 
 
@@ -195,6 +206,7 @@ def remove_group_member(
         recipients,
         events.build_chat_event(chat_id),
     )
+    _publish_receipt(background_tasks, db, chat_id, user_id, notify_actor=True)
     return Response(status_code=204)
 
 

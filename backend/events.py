@@ -125,6 +125,7 @@ def build_event(msg, chat_id: int, sender_nickname: str | None) -> dict:
         "edited_at": schemas.as_utc(msg.edited_at).isoformat() if msg.edited_at else None,
         "forwarded_from_nickname": msg.forwarded_from_nickname,
         "is_deleted": bool(msg.is_deleted),
+        "read_by_count": getattr(msg, "read_by_count", 0),
         "views_count": getattr(msg, "views_count", 0),
     }
 
@@ -148,6 +149,7 @@ def build_response_event(event_type: str, msg) -> dict:
         "forwarded_from_nickname": msg.forwarded_from_nickname,
         "is_deleted": bool(msg.is_deleted),
         "status": getattr(msg, "status", "sent"),
+        "read_by_count": getattr(msg, "read_by_count", 0),
         "views_count": getattr(msg, "views_count", 0),
     }
 
@@ -167,20 +169,29 @@ def build_delete_event(item) -> dict:
     return event
 
 
-def build_receipt_event(chat_id: int, user_id: int, delivered_to: int, read_by: int) -> dict:
+def build_receipt_event(
+    chat_id: int,
+    user_id: int,
+    delivered_to: int,
+    read_by: int,
+    receipts: list[dict[str, int]] | None = None,
+) -> dict:
     """Событие о том, что участник получил/прочитал сообщения в чате.
 
-    delivered_to и read_by — уже агрегированные отметки: для получателя это
-    минимум по остальным участникам. В группе одного события недостаточно
-    рассылать всем: у каждого свой набор собеседников.
+    delivered_to и read_by — агрегированный максимум по остальным участникам
+    (сообщение доставлено/прочитано, когда до него дошёл хотя бы один).
+    receipts передаёт точные отметки каждого активного участника в чате.
     """
-    return {
+    payload = {
         "type": "status",
         "chat_id": chat_id,
         "user_id": user_id,
         "last_delivered_message_id": delivered_to,
         "last_read_message_id": read_by,
     }
+    if receipts is not None:
+        payload["receipts"] = receipts
+    return payload
 
 
 def chat_peer_ids(db: Session, user_id: int) -> set[int]:

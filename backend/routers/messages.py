@@ -105,6 +105,16 @@ def view_message(
     return services.view_message(db, current_user, message_id)
 
 
+@router.get("/{message_id}/readers", response_model=schemas.MessageReadersResponse)
+def get_message_readers(
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Список пользователей, прочитавших сообщение (только для отправителя)."""
+    return services.get_message_readers(db, current_user, message_id)
+
+
 @router.post("/upload", response_model=schemas.MessageResponse)
 async def upload_image(
     background_tasks: BackgroundTasks,

@@ -82,31 +82,66 @@ function createStatusIcon(status) {
 
 const STATUS_RANK = { pending: -1, sent: 0, delivered: 1, read: 2 };
 
-function applyStatusToRow(row, lastDeliveredId, lastReadId) {
-    if (!row.classList.contains("mine")) return;
+function computeRowReceipt(msgId, senderId, receipts) {
+    let deliveredCount = 0;
+    let readCount = 0;
+    for (const member of receipts) {
+        if (Number(member.user_id) === senderId) continue;
+        if (msgId <= (Number(member.last_read_message_id) || 0)) {
+            readCount += 1;
+            deliveredCount += 1;
+        } else if (msgId <= (Number(member.last_delivered_message_id) || 0)) {
+            deliveredCount += 1;
+        }
+    }
+    const status = readCount > 0
+        ? "read"
+        : deliveredCount > 0
+            ? "delivered"
+            : "sent";
+    return { status, readByCount: readCount };
+}
+
+function applyStatusToRow(row, lastDeliveredId, lastReadId, receipts = null) {
+    if (!row.classList.contains("mine") || row.dataset.deleted === "true") return;
 
     const id = Number(row.dataset.msgId) || 0;
+    const msg = row.__message;
+    const icon = row.querySelector(".message-status");
+
+    if (Array.isArray(receipts)) {
+        const senderId = msg ? Number(msg.sender_id) : Session.userId();
+        const { status, readByCount } = computeRowReceipt(id, senderId, receipts);
+        if (msg) {
+            msg.status = status;
+            msg.read_by_count = readByCount;
+        }
+        if (icon && icon.dataset.status !== status) {
+            icon.replaceWith(createStatusIcon(status));
+        }
+        return;
+    }
+
     const status = id <= lastReadId
         ? "read"
         : id <= lastDeliveredId
             ? "delivered"
             : "sent";
 
-    const icon = row.querySelector(".message-status");
     if (!icon) return;
     // Статус только растёт. Это защищает от запоздавшего события или кэша,
     // пришедшего раньше, чем более свежая история из API.
     if (STATUS_RANK[status] <= STATUS_RANK[icon.dataset.status || "sent"]) return;
+    if (msg) msg.status = status;
     icon.replaceWith(createStatusIcon(status));
 }
 
-// Обновляет галочки своих сообщений по событию от собеседника. Отметки
-// приходят как максимальные id, поэтому статус можно применить ко всей ленте.
-export function updateMessageStatuses(box, lastDeliveredId, lastReadId) {
+// Обновляет галочки и счётчики прочтения своих сообщений по событию от участников.
+export function updateMessageStatuses(box, lastDeliveredId, lastReadId, receipts = null) {
     const delivered = lastDeliveredId || 0;
     const read = lastReadId || 0;
     for (const row of box.querySelectorAll("[data-msg-id]")) {
-        applyStatusToRow(row, delivered, read);
+        applyStatusToRow(row, delivered, read, receipts);
     }
 }
 
@@ -433,7 +468,8 @@ export async function sendWithPreview(box, draft, options, send) {
         edited_at: null,
         forwarded_from_nickname: null,
         is_deleted: false,
-        status: "pending"
+        status: "pending",
+        read_by_count: 0
     };
 
     const hint = box.querySelector(".empty-hint");

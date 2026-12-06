@@ -2,9 +2,10 @@
 
 import json
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 from fastapi import HTTPException
-from sqlalchemy import and_, func
+from sqlalchemy import and_, case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
@@ -825,40 +826,56 @@ def unsubscribe_channel(db: Session, user: models.User, chat_id: int) -> schemas
 # ==========================================
 
 
-def _receipt_bounds(db: Session, chat_id: int, user_id: int) -> tuple[int, int]:
-    """До какого сообщения дошли остальные участники чата.
+class ReceiptMember(NamedTuple):
+    user_id: int
+    delivered: int
+    read: int
 
-    Для личного чата это один собеседник, для группового — минимум по всем:
-    сообщение считается доставленным/прочитанным, когда его получили все.
-    """
+
+def active_receipt_members(db: Session, chat_id: int) -> list[ReceiptMember]:
+    """Активные участники чата с их границами доставки и прочтения."""
     rows = (
         db.query(
+            models.ChatMember.user_id,
             models.ChatMember.last_delivered_message_id,
             models.ChatMember.last_read_message_id,
         )
+        .join(models.User, models.User.id == models.ChatMember.user_id)
         .filter(
             models.ChatMember.chat_id == chat_id,
-            models.ChatMember.user_id != user_id,
+            models.User.deleted_at.is_(None),
         )
         .all()
     )
-    if not rows:
-        return 0, 0
-    delivered = min((row[0] or 0) for row in rows)
-    read = min((row[1] or 0) for row in rows)
-    return delivered, read
+    return [
+        ReceiptMember(
+            user_id=row[0],
+            delivered=row[1] or 0,
+            read=row[2] or 0,
+        )
+        for row in rows
+    ]
 
 
-def _message_status(msg: models.Message, user_id: int, delivered_to: int, read_by: int) -> str:
-    # Галочки есть только у своих сообщений, но статус считаем для всех:
-    # так ответ API одинаково понятен и на случай будущих групповых чатов.
-    if msg.sender_id != user_id:
-        return "sent"
-    if msg.id <= read_by:
-        return "read"
-    if msg.id <= delivered_to:
-        return "delivered"
-    return "sent"
+def _message_receipt_state(
+    msg: models.Message,
+    user_id: int,
+    members: list[ReceiptMember],
+) -> tuple[str, int]:
+    """Статус своего сообщения и число прочитавших его активных участников.
+
+    В группе сообщение считается доставленным/прочитанным, если это сделал
+    хотя бы один активный участник.
+    """
+    if msg.sender_id != user_id or msg.is_deleted:
+        return "sent", 0
+    eligible = [m for m in members if m.user_id != user_id]
+    read_count = sum(1 for m in eligible if m.read >= msg.id)
+    if read_count > 0:
+        return "read", read_count
+    if any(m.delivered >= msg.id for m in eligible):
+        return "delivered", 0
+    return "sent", 0
 
 
 def message_media_urls(msg: models.Message) -> list[str]:
@@ -888,6 +905,7 @@ def serialize_message(
     status: str = "sent",
     view_chat_id: int | None = None,
     views_count: int = 0,
+    read_by_count: int = 0,
 ) -> schemas.MessageResponse:
     # В базе у «Избранного» chat_id = NULL, а клиент работает с -1.
     chat_id = view_chat_id if view_chat_id is not None else msg.chat_id
@@ -912,6 +930,7 @@ def serialize_message(
         forwarded_from_nickname=None if deleted else msg.forwarded_from_nickname,
         is_deleted=deleted,
         status=status,
+        read_by_count=0 if deleted else read_by_count,
         views_count=views_count,
     )
 
@@ -993,6 +1012,7 @@ def _serialize_for_user(
     """Сериализация действия пользователя: ник, чат и актуальные галочки."""
     chat_id = view_chat_id if view_chat_id is not None else msg.chat_id
     channel_title = _channel_title(db, chat_id)
+    read_by_count = 0
     if channel_title is not None:
         # В канале вместо автора показывается название канала.
         nickname = channel_title
@@ -1002,8 +1022,8 @@ def _serialize_for_user(
         nickname = user.nickname if msg.sender_id == user.id else _message_sender_nickname(db, msg)
         status = "sent"
         if chat_id not in (None, FAVORITES_CHAT_ID):
-            delivered_to, read_by = _receipt_bounds(db, chat_id, user.id)
-            status = _message_status(msg, user.id, delivered_to, read_by)
+            members = active_receipt_members(db, chat_id)
+            status, read_by_count = _message_receipt_state(msg, user.id, members)
         views_count = 0
     return serialize_message(
         msg,
@@ -1011,6 +1031,7 @@ def _serialize_for_user(
         status,
         view_chat_id=chat_id,
         views_count=views_count,
+        read_by_count=read_by_count,
     )
 
 
@@ -1062,19 +1083,23 @@ def list_messages(
             for msg, _nickname in rows
         ]
 
-    delivered_to, read_by = (0, 0)
+    members: list[ReceiptMember] = []
     if not is_favorites(chat_id):
-        delivered_to, read_by = _receipt_bounds(db, chat_id, user.id)
+        members = active_receipt_members(db, chat_id)
 
-    return [
-        serialize_message(
-            msg,
-            nickname,
-            _message_status(msg, user.id, delivered_to, read_by),
-            view_chat_id=chat_id,
+    results: list[schemas.MessageResponse] = []
+    for msg, nickname in rows:
+        status, read_by_count = _message_receipt_state(msg, user.id, members) if members else ("sent", 0)
+        results.append(
+            serialize_message(
+                msg,
+                nickname,
+                status,
+                view_chat_id=chat_id,
+                read_by_count=read_by_count,
+            )
         )
-        for msg, nickname in rows
-    ]
+    return results
 
 
 def _reply_snapshot(
@@ -1543,13 +1568,17 @@ def update_message_receipt(
     if not message:
         raise HTTPException(status_code=404, detail="Message not found")
 
-    # GREATEST в самом UPDATE защищает от гонки двух вкладок: меньшая отметка
-    # никогда не перезапишет большую.
-    delivered = func.greatest(func.coalesce(models.ChatMember.last_delivered_message_id, 0), message_id)
+    # Обновление в одном UPDATE защищает от гонки двух вкладок: меньшая отметка
+    # никогда не перезапишет большую (CASE работает одинаково в Postgres и SQLite).
+    delivered = case(
+        (func.coalesce(models.ChatMember.last_delivered_message_id, 0) < message_id, message_id),
+        else_=func.coalesce(models.ChatMember.last_delivered_message_id, 0),
+    )
     values = {models.ChatMember.last_delivered_message_id: delivered}
     if mark_read:
-        values[models.ChatMember.last_read_message_id] = func.greatest(
-            func.coalesce(models.ChatMember.last_read_message_id, 0), message_id
+        values[models.ChatMember.last_read_message_id] = case(
+            (func.coalesce(models.ChatMember.last_read_message_id, 0) < message_id, message_id),
+            else_=func.coalesce(models.ChatMember.last_read_message_id, 0),
         )
 
     db.query(models.ChatMember).filter(
@@ -1565,4 +1594,60 @@ def update_message_receipt(
             models.ChatMember.user_id == user.id,
         )
         .one()
+    )
+
+
+def get_message_readers(
+    db: Session,
+    user: models.User,
+    message_id: int,
+) -> schemas.MessageReadersResponse:
+    """Возвращает активных участников чата, прочитавших своё сообщение."""
+    msg = _get_message(db, message_id)
+    if msg.chat_id is None:
+        if msg.sender_id != user.id:
+            raise HTTPException(status_code=403, detail="Нет доступа к сообщению")
+        raise HTTPException(status_code=400, detail="В «Избранном» нет отметок о прочтении")
+
+    if not can_access_chat(db, user, msg.chat_id):
+        raise HTTPException(status_code=403, detail="No access to this chat")
+    if is_channel_chat(db, msg.chat_id):
+        raise HTTPException(status_code=400, detail="В канале нет отметок о прочтении")
+    if msg.sender_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Список прочитавших доступен только отправителю сообщения",
+        )
+    if msg.is_deleted:
+        raise HTTPException(
+            status_code=400,
+            detail="Для удалённого сообщения список прочитавших недоступен",
+        )
+
+    rows = (
+        db.query(models.User, models.ChatMember)
+        .join(models.ChatMember, models.ChatMember.user_id == models.User.id)
+        .filter(
+            models.ChatMember.chat_id == msg.chat_id,
+            models.ChatMember.user_id != msg.sender_id,
+            models.User.deleted_at.is_(None),
+        )
+        .order_by(models.User.nickname, models.User.id)
+        .all()
+    )
+    readers = [
+        schemas.MessageReaderResponse(
+            id=member_user.id,
+            nickname=member_user.nickname,
+            username=member_user.username,
+            avatar_url=member_user.avatar_url,
+        )
+        for member_user, member in rows
+        if (member.last_read_message_id or 0) >= msg.id
+    ]
+    return schemas.MessageReadersResponse(
+        message_id=msg.id,
+        chat_id=msg.chat_id,
+        total_eligible=len(rows),
+        readers=readers,
     )

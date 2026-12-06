@@ -192,6 +192,10 @@ export const API = {
         });
     },
 
+    getMessageReaders(messageId) {
+        return this.request(`/api/messages/${messageId}/readers`);
+    },
+
     sendMessage(chatId, text, replyToId = null) {
         const payload = { chat_id: chatId, text };
         if (replyToId) payload.reply_to_id = replyToId;

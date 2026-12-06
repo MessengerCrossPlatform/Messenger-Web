@@ -33,6 +33,8 @@ export const MessageActions = {
 
     forwardMessages: [],
     deleteResolve: null,
+    readersMessageId: null,
+    readersSeq: 0,
     lastLongPressAt: 0,
     suppressClick: false,
 
@@ -46,6 +48,7 @@ export const MessageActions = {
         this.ensureMenu();
         this.ensureDeleteModal();
         this.ensureForwardModal();
+        this.ensureReadersModal();
         this.bindMessagesBox();
         this.bindSelectionPanel();
         this.bindComposerBanner();
@@ -140,8 +143,16 @@ export const MessageActions = {
             button.type = "button";
             button.dataset.action = item.action;
             button.disabled = Boolean(item.disabled);
-            button.appendChild(UI.el("span", "ma-menu-icon", item.icon || ""));
-            button.appendChild(UI.el("span", "ma-menu-label", item.label));
+            button.appendChild(
+                UI.el(
+                    "span",
+                    "ma-menu-icon" + (item.iconClass ? ` ${item.iconClass}` : ""),
+                    item.icon || ""
+                )
+            );
+            const label = UI.el("span", "ma-menu-label", item.label);
+            if (item.action === "readers") label.dataset.readersLabel = "1";
+            button.appendChild(label);
             menu.appendChild(button);
         }
 
@@ -196,6 +207,15 @@ export const MessageActions = {
         }
         items.push({ action: "forward", label: "Переслать", icon: "↪" });
         if (mine) {
+            if (!this.isChannel && this.getChatId() !== CONFIG.FAVORITES_CHAT_ID) {
+                const readCount = Number(msg.read_by_count) || 0;
+                items.push({
+                    action: "readers",
+                    label: `Прочитали (${readCount})`,
+                    icon: "✓✓",
+                    iconClass: "ma-menu-icon-checks"
+                });
+            }
             // Пересланную копию можно удалить, но не изменить
             if (!msg.forwarded_from_nickname) {
                 items.push({ action: "edit", label: "Редактировать", icon: "✎" });
@@ -222,6 +242,7 @@ export const MessageActions = {
         if (action === "copy") this.copyMessages([msg]);
         else if (action === "reply") this.beginReply(msg);
         else if (action === "forward") this.openForwardDialog([msg]);
+        else if (action === "readers") this.openReadersDialog(msg);
         else if (action === "edit") this.beginEdit(msg);
         else if (action === "delete") this.confirmAndDelete([msg]);
     },
@@ -738,10 +759,165 @@ export const MessageActions = {
         } else {
             updateMessageRow(box, msg, this.messageOptions());
         }
+        if (Number(msg.id) === this.readersMessageId) {
+            this.closeReadersModal();
+        }
         this.markQuotesDeleted(box, msg.id);
         this.selected.delete(msg.id);
         this.syncSelectionUI();
         this.changed();
+    },
+
+    onReceiptsUpdated(chatId) {
+        if (Number(chatId) !== this.getChatId()) return;
+        if (this.menu && !this.menu.classList.contains("hidden") && this.menuMessage) {
+            const fresh = this.findMessage(this.menuMessage.id);
+            const label = this.menu.querySelector("[data-readers-label]");
+            if (fresh && label) {
+                this.menuMessage = fresh;
+                label.textContent = `Прочитали (${Number(fresh.read_by_count) || 0})`;
+            }
+        }
+        if (this.readersMessageId !== null) {
+            this.refreshReadersDialog();
+        }
+    },
+
+    onChatUpdated(chatId) {
+        if (Number(chatId) !== this.getChatId()) return;
+        if (this.readersMessageId !== null) {
+            this.refreshReadersDialog();
+        }
+    },
+
+    onAccountDeleted() {
+        if (this.readersMessageId !== null) {
+            this.refreshReadersDialog();
+        }
+    },
+
+    // ---------- Диалог «Прочитали» ----------
+
+    ensureReadersModal() {
+        if (document.getElementById("ma-readers-modal")) return;
+        const modal = UI.el("div", "ma-modal hidden");
+        modal.id = "ma-readers-modal";
+        modal.setAttribute("aria-hidden", "true");
+
+        const backdrop = UI.el("div", "ma-modal-backdrop");
+        backdrop.addEventListener("click", () => this.closeReadersModal());
+
+        const dialog = UI.el("div", "ma-dialog ma-dialog-small");
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+        dialog.setAttribute("aria-labelledby", "ma-readers-title");
+
+        const title = UI.el("h2", "ma-dialog-title", "Прочитали");
+        title.id = "ma-readers-title";
+        const subtitle = UI.el("p", "ma-dialog-subtitle");
+        subtitle.id = "ma-readers-subtitle";
+
+        const list = UI.el("div", "ma-readers-list");
+        list.id = "ma-readers-list";
+
+        const actions = UI.el("div", "ma-dialog-actions");
+        const close = UI.el("button", "ma-btn ma-btn-ghost", "Закрыть");
+        close.type = "button";
+        close.addEventListener("click", () => this.closeReadersModal());
+        actions.appendChild(close);
+
+        dialog.append(title, subtitle, list, actions);
+        modal.append(backdrop, dialog);
+        document.body.appendChild(modal);
+    },
+
+    async openReadersDialog(msg) {
+        if (!msg || msg.is_deleted) return;
+        this.ensureReadersModal();
+        const modal = document.getElementById("ma-readers-modal");
+        const subtitle = document.getElementById("ma-readers-subtitle");
+        const list = document.getElementById("ma-readers-list");
+
+        this.readersMessageId = msg.id;
+        if (subtitle) subtitle.textContent = "";
+        if (list) {
+            list.innerHTML = "";
+            list.appendChild(UI.el("div", "loading", "Загрузка…"));
+        }
+        modal.classList.remove("hidden");
+        modal.setAttribute("aria-hidden", "false");
+
+        await this.refreshReadersDialog({ showError: true });
+    },
+
+    async refreshReadersDialog({ showError = false } = {}) {
+        const msgId = this.readersMessageId;
+        if (msgId === null) return;
+        const seq = ++this.readersSeq;
+        const subtitle = document.getElementById("ma-readers-subtitle");
+        const list = document.getElementById("ma-readers-list");
+
+        try {
+            const data = await API.getMessageReaders(msgId);
+            if (seq !== this.readersSeq || this.readersMessageId !== msgId) return;
+
+            const readers = Array.isArray(data.readers) ? data.readers : [];
+            const total = Number(data.total_eligible) || 0;
+            const current = this.findMessage(msgId);
+            if (current) current.read_by_count = readers.length;
+
+            if (subtitle) {
+                if (total > 1) {
+                    subtitle.textContent = `Прочитали ${readers.length} из ${total}`;
+                } else if (readers.length > 0) {
+                    subtitle.textContent = "Прочитано собеседником";
+                } else {
+                    subtitle.textContent = "Пока никто не прочитал";
+                }
+            }
+
+            if (list) {
+                list.innerHTML = "";
+                if (!readers.length) {
+                    list.appendChild(
+                        UI.el("div", "ma-readers-empty", "Сообщение ещё никто не прочитал")
+                    );
+                } else {
+                    for (const reader of readers) {
+                        const item = UI.el("div", "ma-reader-item");
+                        item.appendChild(
+                            UI.avatar(
+                                reader.nickname,
+                                reader.avatar_url,
+                                "user-search-avatar ma-reader-avatar"
+                            )
+                        );
+                        const text = UI.el("div", "ma-reader-text");
+                        text.appendChild(UI.el("div", "ma-reader-name", reader.nickname));
+                        if (reader.username) {
+                            text.appendChild(UI.el("div", "ma-reader-username", reader.username));
+                        }
+                        item.appendChild(text);
+                        list.appendChild(item);
+                    }
+                }
+            }
+        } catch (err) {
+            if (seq !== this.readersSeq || this.readersMessageId !== msgId) return;
+            if (showError && list) {
+                list.innerHTML = "";
+                list.appendChild(UI.el("div", "ma-dialog-error", err.message));
+            }
+        }
+    },
+
+    closeReadersModal() {
+        const modal = document.getElementById("ma-readers-modal");
+        if (!modal) return;
+        modal.classList.add("hidden");
+        modal.setAttribute("aria-hidden", "true");
+        this.readersMessageId = null;
+        this.readersSeq += 1;
     },
 
     // ---------- Диалог пересылки ----------
@@ -1005,6 +1181,11 @@ export const MessageActions = {
                 this.closeForwardDialog();
                 return;
             }
+            const readers = document.getElementById("ma-readers-modal");
+            if (readers && !readers.classList.contains("hidden")) {
+                this.closeReadersModal();
+                return;
+            }
             if (this.edit) {
                 this.cancelEdit();
                 return;
@@ -1027,6 +1208,7 @@ export const MessageActions = {
     reset() {
         this.closeMenu();
         this.closeForwardDialog();
+        this.closeReadersModal();
         this.closeDeleteModal(false);
         this.exitSelection();
         this.reply = null;

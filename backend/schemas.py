@@ -162,8 +162,24 @@ class MessageResponse(BaseModel):
     is_deleted: bool = False
     # sent | delivered | read. Показывается только у своих сообщений
     status: str = "sent"
+    # Сколько активных получателей прочли сообщение (для своего сообщения в чате).
+    read_by_count: int = 0
     # Число уникальных просмотров поста канала. Для остальных сообщений 0.
     views_count: int = 0
+
+
+class MessageReaderResponse(BaseModel):
+    id: int
+    nickname: str
+    username: str | None = None
+    avatar_url: str | None = None
+
+
+class MessageReadersResponse(BaseModel):
+    message_id: int
+    chat_id: int
+    total_eligible: int
+    readers: list[MessageReaderResponse]
 
 
 class MessageViewResponse(BaseModel):
