@@ -109,23 +109,39 @@ def view_message(
 async def upload_image(
     background_tasks: BackgroundTasks,
     chat_id: int = Form(...),
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(None),
+    files: list[UploadFile] | None = File(None),
     caption: str | None = Form(None),
     reply_to_id: int | None = Form(None),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
-    """Загрузка изображения: файл на диск, в messages — только относительный путь."""
-    data, extension = await _read_image_upload(file)
+    """Загрузка одной или нескольких фотографий одним сообщением.
+
+    Старый клиент присылает поле `file`, новый — повторяющиеся `files`.
+    Оба варианта создают ровно одно сообщение.
+    """
+    uploads = [item for item in files or [] if item is not None]
+    if file is not None:
+        uploads.insert(0, file)
+    if not uploads:
+        raise HTTPException(status_code=400, detail="Выберите хотя бы одну фотографию")
+    if len(uploads) > 5:
+        raise HTTPException(status_code=400, detail="Можно прикрепить не больше 5 фотографий")
+
+    prepared = [await _read_image_upload(item) for item in uploads]
 
     # Диск и база синхронные: в пуле потоков они не останавливают event loop.
     def save():
-        media_url = media.save_image(data, extension)
+        saved: list[str] = []
         try:
-            result = services.create_image_message(db, current_user, chat_id, media_url, caption, reply_to_id)
+            for data, extension in prepared:
+                saved.append(media.save_image(data, extension))
+            result = services.create_image_message(db, current_user, chat_id, saved, caption, reply_to_id)
         except Exception:
-            # Сообщение не сохранилось — файл-сирота на диске не нужен
-            media.delete_image(media_url)
+            # Сообщение не сохранилось — файлы-сироты на диске не нужны
+            for media_url in saved:
+                media.delete_image(media_url)
             raise
         return result, events.recipients_for(db, result, chat_id)
 

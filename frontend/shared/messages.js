@@ -14,6 +14,8 @@ export const MESSAGE_CLASSES = {
         sender: "message-sender",
         text: "message-text",
         image: "message-image",
+        media: "message-media-grid",
+        mediaItem: "message-media-item",
         time: "message-time",
         select: "message-select",
         views: "message-views"
@@ -24,6 +26,8 @@ export const MESSAGE_CLASSES = {
         sender: "m-message-sender",
         text: "m-message-text",
         image: "m-message-image",
+        media: "m-message-media-grid",
+        mediaItem: "m-message-media-item",
         time: "m-message-time",
         select: "message-select",
         views: "message-views"
@@ -158,6 +162,17 @@ export const Receipts = {
     }
 };
 
+// Все картинки сообщения: новый сервер присылает media_urls, старый — только
+// media_url. Пустой media_urls у старых записей не должен скрывать картинку.
+export function messageMediaUrls(msg) {
+    if (!msg || msg.is_deleted) return [];
+    const list = Array.isArray(msg.media_urls)
+        ? msg.media_urls.filter((url) => typeof url === "string" && url)
+        : [];
+    if (list.length) return list;
+    return msg.media_url ? [msg.media_url] : [];
+}
+
 function quotePreview(msg, options) {
     // У пересланной копии может не быть reply_to_id, но снимок цитаты есть.
     if (
@@ -173,7 +188,7 @@ function quotePreview(msg, options) {
     if (target && target.is_deleted) {
         text = "Сообщение удалено";
     } else if (!text && target) {
-        text = target.text || (target.media_url ? "📷 Изображение" : "Сообщение");
+        text = target.text || (messageMediaUrls(target).length ? "📷 Изображение" : "Сообщение");
     } else if (!text) {
         text = "Сообщение";
     }
@@ -189,6 +204,28 @@ function quotePreview(msg, options) {
     };
 }
 
+function createImageView(url, className, alt = "Изображение") {
+    const image = UI.el("img", className);
+    image.src = CONFIG.API_BASE + url;
+    image.alt = alt;
+    image.loading = "lazy";
+    image.draggable = false;
+    image.tabIndex = 0;
+    image.title = "Открыть изображение";
+    image.setAttribute("role", "button");
+    image.setAttribute("aria-label", "Открыть изображение");
+    image.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openImageLightbox(image.currentSrc || image.src, image.alt);
+    });
+    image.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openImageLightbox(image.currentSrc || image.src, image.alt);
+    });
+    return image;
+}
+
 export function renderMessage(msg, options) {
     const mine = msg.sender_id === Session.userId();
     const row = UI.el("div", options.classes.row + (mine ? " mine" : ""));
@@ -199,10 +236,11 @@ export function renderMessage(msg, options) {
     row.__message = msg;
     if (msg.is_deleted) row.classList.add("deleted");
 
+    const mediaUrls = messageMediaUrls(msg);
     const bubble = UI.el(
         "div",
         options.classes.bubble
-            + (msg.media_url && !msg.is_deleted ? " has-image" : "")
+            + (mediaUrls.length ? " has-image" : "")
             + (msg.is_deleted ? " is-deleted" : "")
     );
 
@@ -263,26 +301,26 @@ export function renderMessage(msg, options) {
             bubble.appendChild(quoteNode);
         }
 
-        // Картинка идёт первой, подпись (если есть) — под ней
-        if (msg.media_url) {
-            const image = UI.el("img", options.classes.image);
-            image.src = CONFIG.API_BASE + msg.media_url;
-            image.alt = "Изображение";
-            image.loading = "lazy";
-            // Картинку можно открыть на весь экран и рассмотреть в масштабе
-            image.tabIndex = 0;
-            image.title = "Открыть изображение";
-            image.setAttribute("role", "button");
-            image.setAttribute("aria-label", "Открыть изображение");
-            image.addEventListener("click", () => {
-                openImageLightbox(image.currentSrc || image.src, image.alt);
+        // Картинки идут первыми, подпись (если есть) — под ними
+        if (mediaUrls.length === 1) {
+            bubble.appendChild(
+                createImageView(mediaUrls[0], options.classes.image)
+            );
+        } else if (mediaUrls.length > 1) {
+            const grid = UI.el("div", options.classes.media);
+            grid.dataset.count = String(mediaUrls.length);
+            mediaUrls.forEach((url, index) => {
+                const cell = UI.el("div", options.classes.mediaItem);
+                cell.appendChild(
+                    createImageView(
+                        url,
+                        "",
+                        `Изображение ${index + 1} из ${mediaUrls.length}`
+                    )
+                );
+                grid.appendChild(cell);
             });
-            image.addEventListener("keydown", (event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                openImageLightbox(image.currentSrc || image.src, image.alt);
-            });
-            bubble.appendChild(image);
+            bubble.appendChild(grid);
         }
 
         // У сообщения только с картинкой текста нет — пустой div не нужен
@@ -362,7 +400,7 @@ export function appendMessage(box, msg, options) {
 let pendingSeq = 0;
 
 function findPendingRow(box, msg) {
-    if (msg.sender_id !== Session.userId() || msg.media_url) return null;
+    if (msg.sender_id !== Session.userId() || messageMediaUrls(msg).length) return null;
     for (const row of box.querySelectorAll("[data-pending-id]")) {
         if (row.dataset.pendingText === msg.text) return row;
     }
@@ -372,7 +410,7 @@ function findPendingRow(box, msg) {
 function replySnapshotText(reply) {
     if (!reply) return null;
     if (reply.is_deleted) return "Сообщение удалено";
-    return reply.text || (reply.media_url ? "📷 Изображение" : "Сообщение");
+    return reply.text || (messageMediaUrls(reply).length ? "📷 Изображение" : "Сообщение");
 }
 
 // draft: { chatId, text, replyTo } — replyTo это сообщение, на которое отвечаем.
@@ -387,6 +425,7 @@ export async function sendWithPreview(box, draft, options, send) {
         sender_nickname: draft.senderNickname || Session.nickname(),
         text: draft.text,
         media_url: null,
+        media_urls: [],
         created_at: new Date().toISOString(),
         reply_to_id: reply ? reply.id : null,
         reply_to_nickname: reply ? reply.sender_nickname || null : null,

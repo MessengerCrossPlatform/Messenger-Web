@@ -1,0 +1,390 @@
+/* ============================================================
+   Вложения в поле ввода и несколько фото в сообщении.
+   Общие стили для десктопной и мобильной версий.
+   ============================================================ */
+
+/* ---------- Предпросмотр перед отправкой ---------- */
+.composer-attachments {
+    flex-shrink: 0;
+    padding: 8px 12px 0;
+}
+
+.composer-attachments-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+}
+
+.composer-attachments-count {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.composer-attachments-clear {
+    margin-left: auto;
+    padding: 3px 8px;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 12px;
+    border-radius: 6px;
+}
+
+.composer-attachments-clear:hover {
+    background: var(--bg-hover);
+    color: var(--text-strong);
+}
+
+.composer-attachments-list {
+    display: flex;
+    gap: 8px;
+    padding: 4px 0 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+}
+
+.attachment-tile,
+.attachment-add {
+    position: relative;
+    flex: 0 0 auto;
+    width: 72px;
+    height: 72px;
+    padding: 0;
+    border-radius: 10px;
+}
+
+.attachment-tile {
+    background: var(--bg-input);
+    overflow: hidden;
+}
+
+.attachment-thumb {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.attachment-remove,
+.attachment-edit {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.66);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.attachment-remove {
+    top: 4px;
+    right: 4px;
+    font-size: 16px;
+}
+
+.attachment-edit {
+    right: 4px;
+    bottom: 4px;
+    font-size: 13px;
+}
+
+.attachment-remove:hover,
+.attachment-edit:hover {
+    background: rgba(0, 0, 0, 0.85);
+}
+
+.attachment-remove:disabled,
+.attachment-edit:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.attachment-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 26px;
+    border: 1px dashed var(--border-strong);
+    cursor: pointer;
+}
+
+.attachment-add:hover {
+    background: var(--bg-hover);
+    color: var(--text-strong);
+}
+
+.composer-attachments.is-busy .attachment-tile,
+.composer-attachments.is-busy .attachment-add {
+    opacity: 0.6;
+}
+
+/* ---------- Несколько фото в сообщении ---------- */
+.message-media-grid,
+.m-message-media-grid {
+    display: grid;
+    gap: 3px;
+    width: 402px;
+    max-width: 100%;
+    margin-bottom: 4px;
+    overflow: hidden;
+    border-radius: 8px;
+}
+
+.m-message-media-grid {
+    width: 306px;
+    border-radius: 10px;
+}
+
+/* Два и четыре фото — по две колонки, сетка уже */
+.message-media-grid[data-count="2"],
+.message-media-grid[data-count="4"] {
+    width: 280px;
+}
+
+.m-message-media-grid[data-count="2"],
+.m-message-media-grid[data-count="4"] {
+    width: 216px;
+}
+
+.message-media-grid[data-count="2"],
+.message-media-grid[data-count="4"],
+.m-message-media-grid[data-count="2"],
+.m-message-media-grid[data-count="4"] {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.message-media-grid[data-count="3"],
+.message-media-grid[data-count="5"],
+.m-message-media-grid[data-count="3"],
+.m-message-media-grid[data-count="5"] {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.message-media-grid[data-count="5"] .message-media-item:last-child,
+.m-message-media-grid[data-count="5"] .m-message-media-item:last-child {
+    grid-column: span 2;
+    aspect-ratio: 2 / 1;
+}
+
+.message-media-item,
+.m-message-media-item {
+    position: relative;
+    min-width: 0;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: var(--bg-soft);
+    cursor: zoom-in;
+}
+
+.message-media-item img,
+.m-message-media-item img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.message-media-item:focus-visible,
+.m-message-media-item:focus-visible {
+    outline: 2px solid var(--accent-soft);
+    outline-offset: -2px;
+}
+
+/* ---------- Редактор фото ---------- */
+body.photo-editor-open {
+    overflow: hidden;
+}
+
+.photo-editor {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.72);
+    backdrop-filter: blur(3px);
+}
+
+.photo-editor-dialog {
+    width: min(560px, 100%);
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    overflow-y: auto;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+
+.photo-editor-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.photo-editor-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--text-strong);
+}
+
+.photo-editor-close {
+    margin-left: auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 22px;
+    border-radius: 8px;
+}
+
+.photo-editor-close:hover {
+    background: var(--bg-hover);
+    color: var(--text-strong);
+}
+
+.photo-editor-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-height: 48vh;
+    padding: 8px;
+    overflow: hidden;
+    background: #0b0d12;
+    border-radius: 10px;
+}
+
+.photo-editor-canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 44vh;
+    touch-action: none;
+    cursor: grab;
+}
+
+.photo-editor-canvas:active {
+    cursor: grabbing;
+}
+
+.photo-editor-ratios,
+.photo-editor-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.photo-editor-ratio,
+.photo-editor-tool {
+    padding: 6px 12px;
+    background: var(--bg-control);
+    color: var(--text-soft);
+    font-size: 13px;
+    border-radius: 7px;
+}
+
+.photo-editor-ratio:hover,
+.photo-editor-tool:hover {
+    background: var(--bg-control-hover);
+    color: var(--text-strong);
+}
+
+.photo-editor-ratio.active {
+    background: var(--accent);
+    color: #fff;
+}
+
+.photo-editor-tool {
+    min-width: 40px;
+    font-size: 16px;
+}
+
+.photo-editor-zoom-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--text-soft);
+}
+
+.photo-editor-zoom {
+    flex: 1;
+    accent-color: var(--accent);
+}
+
+.photo-editor-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.photo-editor-cancel,
+.photo-editor-save {
+    padding: 8px 18px;
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+.photo-editor-cancel {
+    background: var(--bg-control);
+    color: var(--text-soft);
+}
+
+.photo-editor-cancel:hover {
+    background: var(--bg-control-hover);
+    color: var(--text-strong);
+}
+
+.photo-editor-save {
+    background: var(--accent);
+    color: #fff;
+}
+
+.photo-editor-save:hover {
+    background: var(--accent-hover);
+}
+
+.photo-editor-save:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+@media (max-width: 520px) {
+    .photo-editor {
+        padding: 0;
+        align-items: stretch;
+    }
+
+    .photo-editor-dialog {
+        width: 100%;
+        max-height: none;
+        border: 0;
+        border-radius: 0;
+        padding: 14px 12px calc(14px + env(safe-area-inset-bottom));
+    }
+
+    .photo-editor-stage {
+        flex: 1;
+        max-height: none;
+    }
+
+    .photo-editor-canvas {
+        max-height: 46vh;
+    }
+}

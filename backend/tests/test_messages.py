@@ -573,3 +573,112 @@ def test_message_time_is_sent_with_utc_offset(client):
     # Без пояса браузер принял бы UTC за местное время
     assert sent["created_at"].endswith(("Z", "+00:00"))
     assert history(client, bob, chat_id)[-1]["created_at"].endswith(("Z", "+00:00"))
+
+
+def test_upload_multiple_images_creates_one_message(client, tmp_path):
+    alice = register_and_login(client, "msg_multi_alice")
+    bob = register_and_login(client, "msg_multi_bob")
+    chat_id = create_chat(client, alice, bob)
+    original = send(client, bob, chat_id, "Куда поедем?")
+
+    response = client.post(
+        "/api/messages/upload",
+        headers=auth(alice["access_token"]),
+        data={
+            "chat_id": str(chat_id),
+            "caption": "  Наши фото  ",
+            "reply_to_id": str(original["id"]),
+        },
+        files=[
+            ("files", ("one.png", PNG_BYTES, "image/png")),
+            ("files", ("two.png", PNG_BYTES + b"2", "image/png")),
+            ("files", ("three.png", PNG_BYTES + b"3", "image/png")),
+        ],
+    )
+    assert response.status_code == 200, response.text
+    message = response.json()
+    assert message["text"] == "Наши фото"
+    assert message["reply_to_id"] == original["id"]
+    assert len(message["media_urls"]) == 3
+    # Старый media_url остаётся первой картинкой для превью и старых клиентов
+    assert message["media_url"] == message["media_urls"][0]
+    for url in message["media_urls"]:
+        assert (tmp_path / "images" / url.rsplit("/", 1)[-1]).is_file()
+
+    rows = history(client, alice, chat_id)
+    assert [row["id"] for row in rows] == [original["id"], message["id"]]
+    assert rows[-1]["media_urls"] == message["media_urls"]
+
+
+def test_upload_rejects_more_than_five_images(client, tmp_path):
+    alice = register_and_login(client, "msg_limit_alice")
+    bob = register_and_login(client, "msg_limit_bob")
+    chat_id = create_chat(client, alice, bob)
+
+    response = client.post(
+        "/api/messages/upload",
+        headers=auth(alice["access_token"]),
+        data={"chat_id": str(chat_id)},
+        files=[("files", (f"{i}.png", PNG_BYTES + str(i).encode(), "image/png")) for i in range(6)],
+    )
+    assert response.status_code == 400
+    assert "5" in response.json()["detail"]
+    # Ни одного файла-сироты: проверка идёт до сохранения
+    images = tmp_path / "images"
+    assert not images.exists() or not any(images.iterdir())
+    assert history(client, alice, chat_id) == []
+
+
+def test_single_file_upload_remains_compatible(client):
+    alice = register_and_login(client, "msg_single_alice")
+    bob = register_and_login(client, "msg_single_bob")
+    chat_id = create_chat(client, alice, bob)
+
+    response = client.post(
+        "/api/messages/upload",
+        headers=auth(alice["access_token"]),
+        data={"chat_id": str(chat_id)},
+        files={"file": ("one.png", PNG_BYTES, "image/png")},
+    )
+    assert response.status_code == 200, response.text
+    message = response.json()
+    assert message["media_url"]
+    assert message["media_urls"] == [message["media_url"]]
+
+
+def test_forward_and_delete_keep_or_clear_all_media_urls(client):
+    alice = register_and_login(client, "msg_multi_forward_alice")
+    bob = register_and_login(client, "msg_multi_forward_bob")
+    chat_id = create_chat(client, alice, bob)
+    target_chat = create_chat(client, alice, bob)
+
+    uploaded = client.post(
+        "/api/messages/upload",
+        headers=auth(alice["access_token"]),
+        data={"chat_id": str(chat_id)},
+        files=[
+            ("files", ("a.png", PNG_BYTES, "image/png")),
+            ("files", ("b.png", PNG_BYTES + b"b", "image/png")),
+        ],
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    source = uploaded.json()
+
+    forwarded = client.post(
+        "/api/messages/forward",
+        headers=auth(alice["access_token"]),
+        json={"message_ids": [source["id"]], "chat_ids": [target_chat]},
+    )
+    assert forwarded.status_code == 200, forwarded.text
+    copy = forwarded.json()[0]
+    assert copy["media_urls"] == source["media_urls"]
+    assert copy["media_url"] == source["media_url"]
+
+    removed = client.delete(
+        f"/api/messages/{source['id']}",
+        headers=auth(alice["access_token"]),
+    )
+    assert removed.status_code == 200, removed.text
+    body = removed.json()["message"]
+    assert body["media_url"] is None
+    assert body["media_urls"] == []

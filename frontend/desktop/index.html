@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/desktop/css/contacts.css">
     <link rel="stylesheet" href="/desktop/css/groups.css">
     <link rel="stylesheet" href="/shared/message-actions.css">
+    <link rel="stylesheet" href="/shared/attachments.css">
     <link rel="stylesheet" href="/shared/settings.css">
     <link rel="stylesheet" href="/shared/designs.css">
 </head>
@@ -105,11 +106,21 @@
                     <button type="button" id="composer-banner-cancel" class="composer-banner-cancel"
                             title="Отмена" aria-label="Отменить">×</button>
                 </div>
+                <div id="composer-attachments" class="composer-attachments hidden">
+                    <div class="composer-attachments-head">
+                        <span id="composer-attachments-count"
+                              class="composer-attachments-count"></span>
+                        <button type="button" id="composer-attachments-clear"
+                                class="composer-attachments-clear">Очистить</button>
+                    </div>
+                    <div id="composer-attachments-list"
+                         class="composer-attachments-list"></div>
+                </div>
                 <form id="message-form" class="message-form">
                 <button type="button" id="attach-btn" class="attach-btn"
                         title="Прикрепить изображение"
                         aria-label="Прикрепить изображение">📎</button>
-                <input type="file" id="image-input" accept="image/*" hidden>
+                <input type="file" id="image-input" accept="image/*" multiple hidden>
                 <textarea id="message-input" rows="1" placeholder="Введите сообщение..."></textarea>
                 <button type="submit" title="Отправить" aria-label="Отправить">
                     <svg viewBox="0 0 24 24" aria-hidden="true">

@@ -84,7 +84,10 @@ class Message(Base):
     chat_id = Column(Integer, ForeignKey("chats.id", ondelete="CASCADE"), nullable=True)
     sender_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     text = Column(Text, nullable=True)
+    # Первая картинка сообщения: по ней строят превью, push и старые клиенты.
     media_url = Column(Text, nullable=True)
+    # JSON-массив всех картинок. NULL у старых сообщений и текста.
+    media_urls = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     reply_to_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
     # Снимок цитаты: оригинал может быть удалён, а историю ответа показываем.

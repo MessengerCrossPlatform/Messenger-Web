@@ -1,6 +1,7 @@
 // Десктопная версия: список чатов и окно переписки на одной странице.
 
 import { API } from "../shared/api.js";
+import { ComposerAttachments } from "../shared/composer-attachments.js";
 import { CONFIG } from "../shared/config.js";
 import { ContactSuggestion } from "../shared/contact-suggestion.js";
 import { Presence } from "../shared/presence.js";
@@ -43,7 +44,14 @@ export const Chat = {
             mode: "desktop",
             classes: MESSAGE_CLASSES.desktop,
             getChatId: () => this.currentChatId,
-            onChanged: () => this.refreshList()
+            onChanged: () => this.refreshList(),
+            onBeginEdit: () => ComposerAttachments.clear()
+        });
+        ComposerAttachments.init({
+            isEditing: () => MessageActions.isEditing(),
+            // В режиме правки скрепка заменяет картинку сообщения, а не
+            // добавляет вложение к новому.
+            onEditImage: (file) => MessageActions.setEditImage(file)
         });
 
         document.getElementById("message-form").onsubmit = (e) => this.sendMessage(e);
@@ -71,7 +79,7 @@ export const Chat = {
         document.getElementById("attach-btn").onclick = () =>
             document.getElementById("image-input").click();
         document.getElementById("image-input").onchange = (e) =>
-            this.sendImage(e.target);
+            this.addImages(e.target);
         document.getElementById("chat-contact-banner-add").onclick =
             () => this.addPeerToContacts();
         document.getElementById("chat-contact-banner-close").onclick =
@@ -321,8 +329,10 @@ export const Chat = {
             const currentInput = document.getElementById("message-input");
             if (currentInput) this.saveDraft(this.currentChatId, currentInput.value);
         }
-        // Ответ, правка и выбранные сообщения не переносятся в другой чат
+        // Ответ, правка, выбранные сообщения и неотправленные фото не
+        // переносятся в другой чат.
         MessageActions.reset();
+        ComposerAttachments.clear();
 
         this.currentChatId = chatId;
         this.peerUsername = peerUsername || null;
@@ -437,6 +447,7 @@ export const Chat = {
         if (ChannelInfo.isOpen()) ChannelInfo.close();
         if (PeerInfo.isOpen()) PeerInfo.close();
         MessageActions.reset();
+        ComposerAttachments.clear();
 
         this.currentChatId = null;
         this.peerUsername = null;
@@ -656,11 +667,19 @@ export const Chat = {
         }
 
         const text = input.value.trim();
-        if (!text || this.currentChatId === null) return;
+        const files = ComposerAttachments.files();
+        if ((!text && !files.length) || this.currentChatId === null) return;
 
         const chatId = this.currentChatId;
         const replyTo = MessageActions.reply;
         const replyToId = MessageActions.replyToId();
+
+        // Фото уходят одним запросом и создают одно сообщение с подписью.
+        if (files.length) {
+            await this.sendPhotos(chatId, files, text, replyToId, input);
+            return;
+        }
+
         // Поле и цитата очищаются сразу: сообщение уже видно в ленте,
         // сервер подтвердит его в фоне.
         input.value = "";
@@ -692,6 +711,41 @@ export const Chat = {
                 if (replyTo) MessageActions.beginReply(replyTo);
             }
             alert(err.message);
+        }
+    },
+
+    // Отправка выбранных фото одним сообщением. Пока идёт запрос, превью
+    // заблокировано; при ошибке текст и файлы остаются на месте.
+    async sendPhotos(chatId, files, text, replyToId, input) {
+        if (this.photosSending) return;
+        this.photosSending = true;
+        ComposerAttachments.setBusy(true);
+        try {
+            const msg = await API.uploadImages(chatId, files, text, replyToId);
+            // Пользователь мог уйти в другой чат, пока шла загрузка.
+            if (this.currentChatId !== chatId) return;
+
+            if (input.value.trim() === text) {
+                input.value = "";
+                this.clearDraft(chatId);
+                this.resizeInput(input);
+            }
+            MessageActions.clearReply();
+            ComposerAttachments.clear();
+
+            const box = document.getElementById("messages");
+            const hint = box.querySelector(".empty-hint");
+            if (hint) hint.remove();
+            appendMessage(box, msg, this.messageOptions());
+            this.applyCachedStatuses(chatId);
+            UI.scrollToBottom(box);
+            // Превью в списке чатов обновится в фоне
+            this.refreshList();
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            this.photosSending = false;
+            ComposerAttachments.setBusy(false);
         }
     },
 
@@ -751,53 +805,19 @@ export const Chat = {
         }
     },
 
-    // Скрепка: файл выбран — сразу отправляем, без промежуточной формы
-    async sendImage(input) {
+    // Скрепка: выбранные файлы попадают в предпросмотр над полем ввода.
+    // Отдельно отправляются только по кнопке или Enter.
+    addImages(input) {
         // В канал посты публикует только владелец
         if (this.chatType === "channel" && this.chatOwnerId !== Session.userId()) {
             input.value = "";
             return;
         }
-        const file = input.files && input.files[0];
-        // Сбрасываем значение, иначе повторный выбор того же файла не сработает
+        const files = Array.from(input.files || []);
+        // Сбрасываем значение, иначе повторный выбор тех же файлов не сработает
         input.value = "";
-        if (!file || this.currentChatId === null) return;
-
-        if (!file.type.startsWith("image/")) {
-            alert("Можно отправлять только изображения");
-            return;
-        }
-        if (file.size > CONFIG.MAX_IMAGE_BYTES) {
-            alert("Файл больше 5 МБ");
-            return;
-        }
-
-        // В режиме правки скрепка выбирает новую картинку, а не отправляет
-        // отдельное сообщение. Файл загрузится только по Enter/сохранению.
-        if (MessageActions.isEditing()) {
-            MessageActions.setEditImage(file);
-            return;
-        }
-
-        const replyToId = MessageActions.replyToId();
-        try {
-            const msg = await API.uploadImage(
-                this.currentChatId,
-                file,
-                "",
-                replyToId
-            );
-            MessageActions.clearReply();
-            const box = document.getElementById("messages");
-            const hint = box.querySelector(".empty-hint");
-            if (hint) hint.remove();
-            appendMessage(box, msg, this.messageOptions());
-            this.applyCachedStatuses(this.currentChatId);
-            UI.scrollToBottom(box);
-            await this.loadChats();
-        } catch (err) {
-            alert(err.message);
-        }
+        if (!files.length || this.currentChatId === null) return;
+        ComposerAttachments.addFiles(files);
     }
 };
 

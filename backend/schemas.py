@@ -148,6 +148,8 @@ class MessageResponse(BaseModel):
     text: str | None
     # Относительный путь вида /uploads/images/<uuid>.jpg; None у текстовых сообщений
     media_url: str | None = None
+    # Все картинки сообщения. У старых записей здесь только media_url.
+    media_urls: list[str] = []
     created_at: UtcDatetime
     reply_to_id: int | None = None
     # Снимок цитаты на момент ответа

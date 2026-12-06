@@ -2,6 +2,7 @@
 // где -1 — виртуальное «Избранное».
 
 import { API } from "../shared/api.js";
+import { ComposerAttachments } from "../shared/composer-attachments.js";
 import { CONFIG, PATHS } from "../shared/config.js";
 import { ContactSuggestion } from "../shared/contact-suggestion.js";
 import { Preferences } from "../shared/preferences.js";
@@ -58,7 +59,12 @@ export const MobileChat = {
             mode: "mobile",
             classes: MESSAGE_CLASSES.mobile,
             getChatId: () => this.chatId,
-            onChanged: () => {}
+            onChanged: () => {},
+            onBeginEdit: () => ComposerAttachments.clear()
+        });
+        ComposerAttachments.init({
+            isEditing: () => MessageActions.isEditing(),
+            onEditImage: (file) => MessageActions.setEditImage(file)
         });
 
         document.getElementById("back-btn").onclick = () => window.location.href = PATHS.MOBILE_CHATS;
@@ -85,7 +91,7 @@ export const MobileChat = {
         document.getElementById("attach-btn").onclick = () =>
             document.getElementById("image-input").click();
         document.getElementById("image-input").onchange = (e) =>
-            this.sendImage(e.target);
+            this.addImages(e.target);
         document.getElementById("chat-contact-banner-add").onclick =
             () => this.addPeerToContacts();
         document.getElementById("chat-contact-banner-close").onclick =
@@ -577,11 +583,19 @@ export const MobileChat = {
         }
 
         const text = input.value.trim();
-        if (!text) return;
+        const files = ComposerAttachments.files();
+        if (!text && !files.length) return;
 
         const chatId = this.chatId;
         const replyTo = MessageActions.reply;
         const replyToId = MessageActions.replyToId();
+
+        // Несколько фото уходят одним сообщением, подпись — из поля ввода.
+        if (files.length) {
+            await this.sendPhotos(chatId, files, text, replyToId, input);
+            return;
+        }
+
         // Поле и цитата очищаются сразу: сообщение уже видно в ленте,
         // сервер подтвердит его в фоне.
         input.value = "";
@@ -614,42 +628,24 @@ export const MobileChat = {
         }
     },
 
-    // Скрепка: файл выбран — сразу отправляем, без промежуточной формы
-    async sendImage(input) {
-        // В канал посты публикует только владелец
-        if (this.chatType === "channel" && this.chatOwnerId !== Session.userId()) {
-            input.value = "";
-            return;
-        }
-        const file = input.files && input.files[0];
-        // Сбрасываем значение, иначе повторный выбор того же файла не сработает
-        input.value = "";
-        if (!file) return;
-
-        if (!file.type.startsWith("image/")) {
-            alert("Можно отправлять только изображения");
-            return;
-        }
-        if (file.size > CONFIG.MAX_IMAGE_BYTES) {
-            alert("Файл больше 5 МБ");
-            return;
-        }
-
-        // В режиме правки скрепка выбирает новое фото, отправка — по Enter
-        if (MessageActions.isEditing()) {
-            MessageActions.setEditImage(file);
-            return;
-        }
-
-        const replyToId = MessageActions.replyToId();
+    // Отправка выбранных фото одним сообщением. При ошибке текст и файлы
+    // остаются в предпросмотре, чтобы можно было повторить.
+    async sendPhotos(chatId, files, text, replyToId, input) {
+        if (this.photosSending) return;
+        this.photosSending = true;
+        ComposerAttachments.setBusy(true);
         try {
-            const msg = await API.uploadImage(
-                this.chatId,
-                file,
-                "",
-                replyToId
-            );
+            const msg = await API.uploadImages(chatId, files, text, replyToId);
+            if (this.chatId !== chatId) return;
+
+            if (input.value.trim() === text) {
+                input.value = "";
+                this.clearDraft(chatId);
+                this.resizeInput(input);
+            }
             MessageActions.clearReply();
+            ComposerAttachments.clear();
+
             const box = document.getElementById("messages");
             const hint = box.querySelector(".empty-hint");
             if (hint) hint.remove();
@@ -658,7 +654,25 @@ export const MobileChat = {
             UI.scrollToBottom(box);
         } catch (err) {
             alert(err.message);
+        } finally {
+            this.photosSending = false;
+            ComposerAttachments.setBusy(false);
         }
+    },
+
+    // Скрепка: выбранные файлы попадают в предпросмотр над полем ввода.
+    // Отдельно отправляются только по кнопке или Enter.
+    addImages(input) {
+        // В канал посты публикует только владелец
+        if (this.chatType === "channel" && this.chatOwnerId !== Session.userId()) {
+            input.value = "";
+            return;
+        }
+        const files = Array.from(input.files || []);
+        // Сбрасываем значение, иначе повторный выбор тех же файлов не сработает
+        input.value = "";
+        if (!files.length) return;
+        ComposerAttachments.addFiles(files);
     }
 };
 
