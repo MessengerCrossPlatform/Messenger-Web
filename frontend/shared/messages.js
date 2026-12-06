@@ -80,6 +80,99 @@ function createStatusIcon(status) {
     return icon;
 }
 
+function createReactIcon() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.9");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+
+    const face = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    face.setAttribute("cx", "12");
+    face.setAttribute("cy", "12");
+    face.setAttribute("r", "9");
+
+    const smile = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    smile.setAttribute("d", "M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2");
+
+    const leftEye = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    leftEye.setAttribute("cx", "9");
+    leftEye.setAttribute("cy", "10");
+    leftEye.setAttribute("r", "0.9");
+    leftEye.setAttribute("fill", "currentColor");
+
+    const rightEye = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    rightEye.setAttribute("cx", "15");
+    rightEye.setAttribute("cy", "10");
+    rightEye.setAttribute("r", "0.9");
+    rightEye.setAttribute("fill", "currentColor");
+
+    svg.append(face, smile, leftEye, rightEye);
+    return svg;
+}
+
+function normalizeIncomingReactions(incoming, previous = []) {
+    const prevReacted = new Map(
+        (previous || []).map((item) => [item.emoji, Boolean(item.reacted)])
+    );
+    return (incoming || [])
+        .filter((item) => item && Number(item.count) > 0)
+        .map((item) => ({
+            emoji: item.emoji,
+            count: Number(item.count),
+            reacted: typeof item.reacted === "boolean"
+                ? item.reacted
+                : Boolean(prevReacted.get(item.emoji))
+        }));
+}
+
+function createReactionsBar(msg, options = {}) {
+    if (!msg || msg.is_deleted) return null;
+    const items = Array.isArray(msg.reactions)
+        ? msg.reactions.filter((item) => item && Number(item.count) > 0)
+        : [];
+    if (!items.length) return null;
+
+    const wrap = UI.el("div", "message-reactions");
+    for (const item of items) {
+        const pill = UI.el(
+            "button",
+            "message-reaction-pill" + (item.reacted ? " reacted" : "")
+        );
+        pill.type = "button";
+        pill.dataset.emoji = item.emoji;
+        pill.setAttribute("aria-pressed", item.reacted ? "true" : "false");
+        if (options.canReact) {
+            pill.title = options.canInspectReactions
+                ? `${item.emoji} · клик — реакция, ПКМ — кто поставил`
+                : `${item.emoji} · нажать для реакции`;
+            pill.addEventListener("click", (event) => {
+                event.stopPropagation();
+                options.onReactionClick?.(msg, item.emoji);
+            });
+        } else {
+            pill.disabled = true;
+            pill.title = "Подпишитесь на канал, чтобы ставить реакции";
+        }
+        if (options.canInspectReactions && options.onReactionDetails) {
+            pill.addEventListener("contextmenu", (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                options.onReactionDetails(msg, item.emoji);
+            });
+        }
+        pill.append(
+            UI.el("span", "message-reaction-emoji", item.emoji),
+            UI.el("span", "message-reaction-count", String(item.count))
+        );
+        wrap.appendChild(pill);
+    }
+    return wrap;
+}
+
 const STATUS_RANK = { pending: -1, sent: 0, delivered: 1, read: 2 };
 
 function computeRowReceipt(msgId, senderId, receipts) {
@@ -269,6 +362,7 @@ export function renderMessage(msg, options) {
     row.dataset.deleted = msg.is_deleted ? "true" : "false";
     // Контекстное меню и выбор работают по исходным данным строки
     row.__message = msg;
+    row.__messageOptions = options;
     if (msg.is_deleted) row.classList.add("deleted");
 
     const mediaUrls = messageMediaUrls(msg);
@@ -364,6 +458,11 @@ export function renderMessage(msg, options) {
         }
     }
 
+    const reactionsBar = createReactionsBar(msg, options);
+    if (reactionsBar) {
+        bubble.appendChild(reactionsBar);
+    }
+
     const meta = UI.el("div", options.classes.time);
     meta.appendChild(UI.el("span", "message-time-text", UI.formatClock(msg.created_at)));
     if (mine && options.showStatus && !msg.is_deleted) {
@@ -386,6 +485,19 @@ export function renderMessage(msg, options) {
     }
     bubble.appendChild(meta);
     row.appendChild(bubble);
+
+    if (options.onReactionPicker && options.canReact && !msg.is_deleted && msg.status !== "pending") {
+        const reactBtn = UI.el("button", "message-react-btn");
+        reactBtn.type = "button";
+        reactBtn.setAttribute("aria-label", "Добавить реакцию");
+        reactBtn.title = "Добавить реакцию";
+        reactBtn.appendChild(createReactIcon());
+        reactBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            options.onReactionPicker(msg, reactBtn);
+        });
+        row.appendChild(reactBtn);
+    }
 
     // Чекбокс всегда в DOM: на десктопе появляется при наведении, на телефоне
     // и в режиме выбора — постоянно.
@@ -515,7 +627,40 @@ export function appendIncoming(box, msg, options) {
 export function updateMessageRow(box, msg, options) {
     const row = box.querySelector(`[data-msg-id="${msg.id}"]`);
     if (!row) return false;
-    row.replaceWith(renderMessage(msg, options));
+    let nextMsg = msg;
+    if (row.__message && Array.isArray(msg.reactions) && !msg.is_deleted) {
+        nextMsg = {
+            ...msg,
+            reactions: normalizeIncomingReactions(msg.reactions, row.__message.reactions)
+        };
+    }
+    row.replaceWith(renderMessage(nextMsg, options));
+    return true;
+}
+
+export function updateMessageReactions(box, detail, options = null) {
+    if (!box || !detail) return false;
+    const msgId = detail.message_id ?? detail.id;
+    const row = box.querySelector(`[data-msg-id="${msgId}"]`);
+    if (!row || !row.__message) return false;
+
+    const msg = row.__message;
+    msg.reactions = msg.is_deleted
+        ? []
+        : normalizeIncomingReactions(detail.reactions, msg.reactions);
+
+    const bubble = row.querySelector(".message-bubble, .m-bubble");
+    if (!bubble) return false;
+    const oldBar = bubble.querySelector(".message-reactions");
+    if (oldBar) oldBar.remove();
+
+    const resolvedOptions = options || row.__messageOptions || {};
+    const nextBar = createReactionsBar(msg, resolvedOptions);
+    if (nextBar) {
+        const meta = bubble.querySelector(".message-time, .m-message-time");
+        if (meta) bubble.insertBefore(nextBar, meta);
+        else bubble.appendChild(nextBar);
+    }
     return true;
 }
 

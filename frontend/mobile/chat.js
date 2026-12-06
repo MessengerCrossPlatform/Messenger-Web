@@ -158,6 +158,9 @@ export const MobileChat = {
         document.addEventListener("messenger:message-deleted", (event) => {
             MessageActions.onMessageDeleted(event.detail || {});
         });
+        document.addEventListener("messenger:message-reactions", (event) => {
+            MessageActions.onMessageReactions(event.detail || {});
+        });
 
         await this.loadTitle();
         await this.loadMessages();
@@ -316,7 +319,7 @@ export const MobileChat = {
         } else {
             ChannelBar.hide();
         }
-        MessageActions.setChannel(isChannel);
+        MessageActions.setChannel(isChannel, this.chatSubscribed);
     },
 
     setChatAvatar(title, avatarUrl, peerId = null) {

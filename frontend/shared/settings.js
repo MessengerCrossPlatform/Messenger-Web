@@ -204,6 +204,23 @@ const TEMPLATE = `
                         <div class="settings-card">
                             <div class="settings-card-head">
                                 <div>
+                                    <div class="settings-card-title">Быстрая реакция</div>
+                                    <p class="settings-card-hint">Эмодзи, которое ставится двойным нажатием по сообщению.</p>
+                                </div>
+                            </div>
+                            <div id="settings-quick-reactions" class="settings-reaction-choices"
+                                 role="group" aria-label="Быстрая реакция">
+                                ${CONFIG.REACTION_EMOJIS.map((emoji) => `
+                                    <button type="button" class="settings-reaction-btn"
+                                            data-settings-reaction="${emoji}"
+                                            aria-label="Быстрая реакция ${emoji}">${emoji}</button>
+                                `).join("")}
+                            </div>
+                        </div>
+
+                        <div class="settings-card">
+                            <div class="settings-card-head">
+                                <div>
                                     <div class="settings-card-title">Обои чата</div>
                                     <p class="settings-card-hint">Фон области сообщений. Файл хранится на сервере, путь — в этом браузере.</p>
                                 </div>
@@ -321,6 +338,13 @@ export const Settings = {
         document.querySelectorAll("[data-settings-theme]").forEach((button) => {
             button.addEventListener("click", () => {
                 Theme.apply(button.dataset.settingsTheme);
+                this.renderChatSettings();
+            });
+        });
+
+        document.querySelectorAll("[data-settings-reaction]").forEach((button) => {
+            button.addEventListener("click", () => {
+                Preferences.setQuickReaction(button.dataset.settingsReaction);
                 this.renderChatSettings();
             });
         });
@@ -758,6 +782,13 @@ export const Settings = {
                 ? `Дизайн «${Design.list().find((d) => d.id === Design.current()).name}» использует свою тему. Тема выбирается в «Классике».`
                 : "Применяется сразу ко всем экранам.";
         }
+
+        const quickReaction = Preferences.quickReaction();
+        this.modal.querySelectorAll("[data-settings-reaction]").forEach((button) => {
+            const active = button.dataset.settingsReaction === quickReaction;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", active ? "true" : "false");
+        });
 
         const preview = document.getElementById("settings-wallpaper-preview");
         const removeButton = document.getElementById("settings-wallpaper-remove");

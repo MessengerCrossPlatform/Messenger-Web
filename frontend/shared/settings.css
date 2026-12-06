@@ -433,6 +433,37 @@
     color: #fff;
 }
 
+.settings-reaction-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.settings-reaction-btn {
+    width: 42px;
+    height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 20px;
+    line-height: 1;
+    transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.settings-reaction-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-hover);
+}
+
+.settings-reaction-btn.active {
+    background: rgba(74, 158, 255, 0.18);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+}
+
 .settings-wallpaper-preview {
     height: 140px;
     margin-bottom: 12px;

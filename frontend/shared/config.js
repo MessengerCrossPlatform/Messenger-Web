@@ -20,9 +20,12 @@ export const CONFIG = {
         SCALE: "messenger_scale",
         DESIGN: "messenger_design",
         DESIGN_OPTIONS: "messenger_design_options",
+        QUICK_REACTION: "messenger_quick_reaction",
         WEB_PUSH_ENABLED: "messenger_web_push_enabled",
         WEB_PUSH_ENDPOINT: "messenger_web_push_endpoint"
-    }
+    },
+    REACTION_EMOJIS: ["👍", "❤️", "😂", "😮", "😢", "🔥", "👎"],
+    DEFAULT_QUICK_REACTION: "❤️"
 };
 
 // Абсолютные пути: страницы лежат на разной глубине, относительные путались бы

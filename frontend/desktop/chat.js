@@ -113,6 +113,9 @@ export const Chat = {
         document.addEventListener("messenger:message-deleted", (event) => {
             MessageActions.onMessageDeleted(event.detail || {});
         });
+        document.addEventListener("messenger:message-reactions", (event) => {
+            MessageActions.onMessageReactions(event.detail || {});
+        });
 
         Realtime.connect(
             (msg) => this.onIncoming(msg),
@@ -469,7 +472,7 @@ export const Chat = {
         this.chatAvatarUrl = null;
         this.chatSubscribed = false;
         this.chatOwnerId = null;
-        MessageActions.setChannel(false);
+        MessageActions.setChannel(false, false);
         ChannelBar.hide();
 
         document.getElementById("chat-window").classList.add("hidden");
@@ -608,7 +611,7 @@ export const Chat = {
         } else {
             ChannelBar.hide();
         }
-        MessageActions.setChannel(isChannel);
+        MessageActions.setChannel(isChannel, this.chatSubscribed);
     },
 
     updateContactSuggestion() {

@@ -30,6 +30,18 @@ export const Preferences = {
         return localStorage.getItem(CONFIG.STORAGE.WALLPAPER) || "";
     },
 
+    quickReaction() {
+        const stored = localStorage.getItem(CONFIG.STORAGE.QUICK_REACTION) || "";
+        return CONFIG.REACTION_EMOJIS.includes(stored)
+            ? stored
+            : CONFIG.DEFAULT_QUICK_REACTION;
+    },
+
+    setQuickReaction(emoji) {
+        if (!CONFIG.REACTION_EMOJIS.includes(emoji)) return;
+        localStorage.setItem(CONFIG.STORAGE.QUICK_REACTION, emoji);
+    },
+
     // Коэффициент для пересчёта координат указателя: события мыши приходят
     // в экранных пикселях, а элементы внутри #app-root живут в уменьшенной
     // системе координат (см. transform: scale в base.css).

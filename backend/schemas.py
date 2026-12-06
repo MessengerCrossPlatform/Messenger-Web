@@ -166,6 +166,41 @@ class MessageResponse(BaseModel):
     read_by_count: int = 0
     # Число уникальных просмотров поста канала. Для остальных сообщений 0.
     views_count: int = 0
+    reactions: list["ReactionSummary"] = []
+
+
+class ReactionSummary(BaseModel):
+    emoji: str
+    count: int
+    reacted: bool = False
+
+
+class MessageReactionUpdate(BaseModel):
+    emoji: str
+
+
+class MessageReactionResult(BaseModel):
+    message_id: int
+    chat_id: int
+    active_emoji: str | None = None
+    reactions: list[ReactionSummary]
+
+
+class MessageReactionAuthorResponse(BaseModel):
+    id: int
+    nickname: str
+    username: str | None = None
+    avatar_url: str | None = None
+    emoji: str
+    reacted_at: UtcDatetime
+
+
+class MessageReactionsListResponse(BaseModel):
+    message_id: int
+    chat_id: int
+    total_count: int
+    summaries: list[ReactionSummary]
+    authors: list[MessageReactionAuthorResponse]
 
 
 class MessageReaderResponse(BaseModel):

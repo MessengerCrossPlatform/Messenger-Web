@@ -104,6 +104,10 @@ def recipients_for(db: Session, msg, chat_id: int) -> list[int]:
     return services.chat_member_ids(db, msg.chat_id)
 
 
+def _event_reactions(msg) -> list[dict]:
+    return [{"emoji": item.emoji, "count": item.count} for item in (getattr(msg, "reactions", None) or [])]
+
+
 def build_event(msg, chat_id: int, sender_nickname: str | None) -> dict:
     return {
         "type": "message",
@@ -127,6 +131,7 @@ def build_event(msg, chat_id: int, sender_nickname: str | None) -> dict:
         "is_deleted": bool(msg.is_deleted),
         "read_by_count": getattr(msg, "read_by_count", 0),
         "views_count": getattr(msg, "views_count", 0),
+        "reactions": _event_reactions(msg),
     }
 
 
@@ -151,6 +156,7 @@ def build_response_event(event_type: str, msg) -> dict:
         "status": getattr(msg, "status", "sent"),
         "read_by_count": getattr(msg, "read_by_count", 0),
         "views_count": getattr(msg, "views_count", 0),
+        "reactions": _event_reactions(msg),
     }
 
 
@@ -385,6 +391,16 @@ def build_avatar_event(user: models.User) -> dict:
         "username": user.username,
         "nickname": user.nickname,
         "avatar_url": user.avatar_url,
+    }
+
+
+def build_reactions_event(chat_id: int, message_id: int, reactions: list[dict]) -> dict:
+    """Событие изменения реакций на сообщение."""
+    return {
+        "type": "message_reactions",
+        "chat_id": chat_id,
+        "message_id": message_id,
+        "reactions": reactions,
     }
 
 

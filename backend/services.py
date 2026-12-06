@@ -13,7 +13,7 @@ import media
 import models
 import schemas
 import validation
-from constants import FAVORITES_CHAT_ID, FAVORITES_TITLE
+from constants import ALLOWED_REACTION_EMOJIS, FAVORITES_CHAT_ID, FAVORITES_TITLE
 
 # ==========================================
 # Константы удаления аккаунта
@@ -906,6 +906,7 @@ def serialize_message(
     view_chat_id: int | None = None,
     views_count: int = 0,
     read_by_count: int = 0,
+    reactions: list[schemas.ReactionSummary] | None = None,
 ) -> schemas.MessageResponse:
     # В базе у «Избранного» chat_id = NULL, а клиент работает с -1.
     chat_id = view_chat_id if view_chat_id is not None else msg.chat_id
@@ -932,6 +933,7 @@ def serialize_message(
         status=status,
         read_by_count=0 if deleted else read_by_count,
         views_count=views_count,
+        reactions=[] if deleted else list(reactions or []),
     )
 
 
@@ -1003,6 +1005,68 @@ def record_message_views(
         db.rollback()
 
 
+_REACTION_ORDER = {emoji: idx for idx, emoji in enumerate(ALLOWED_REACTION_EMOJIS)}
+_REACTION_ALIASES = {"\u2764": "❤️"}
+
+
+def _normalize_reaction_emoji(raw: str) -> str:
+    cleaned = (raw or "").strip()
+    canonical = _REACTION_ALIASES.get(cleaned, cleaned)
+    if canonical not in _REACTION_ORDER:
+        raise HTTPException(status_code=400, detail="Недопустимая реакция")
+    return canonical
+
+
+def _message_reactions_map(
+    db: Session,
+    message_ids: list[int],
+    viewer_id: int,
+) -> dict[int, list[schemas.ReactionSummary]]:
+    """Сводка реакций для пачки сообщений: счётчики и отметка текущего пользователя."""
+    if not message_ids:
+        return {}
+
+    rows = (
+        db.query(
+            models.MessageReaction.message_id,
+            models.MessageReaction.emoji,
+            models.MessageReaction.user_id,
+        )
+        .join(models.User, models.User.id == models.MessageReaction.user_id)
+        .filter(
+            models.MessageReaction.message_id.in_(message_ids),
+            models.User.deleted_at.is_(None),
+        )
+        .all()
+    )
+
+    counts_by_msg: dict[int, dict[str, int]] = {}
+    viewer_by_msg: dict[int, str] = {}
+    for msg_id, raw_emoji, user_id in rows:
+        emoji = _REACTION_ALIASES.get(raw_emoji, raw_emoji)
+        counts = counts_by_msg.setdefault(msg_id, {})
+        counts[emoji] = counts.get(emoji, 0) + 1
+        if user_id == viewer_id:
+            viewer_by_msg[msg_id] = emoji
+
+    summaries: dict[int, list[schemas.ReactionSummary]] = {}
+    for msg_id, counts in counts_by_msg.items():
+        viewer_emoji = viewer_by_msg.get(msg_id)
+        ordered = sorted(
+            counts.items(),
+            key=lambda item: (-item[1], _REACTION_ORDER.get(item[0], len(_REACTION_ORDER))),
+        )
+        summaries[msg_id] = [
+            schemas.ReactionSummary(
+                emoji=emoji,
+                count=count,
+                reacted=(emoji == viewer_emoji),
+            )
+            for emoji, count in ordered
+        ]
+    return summaries
+
+
 def _serialize_for_user(
     db: Session,
     user: models.User,
@@ -1025,6 +1089,7 @@ def _serialize_for_user(
             members = active_receipt_members(db, chat_id)
             status, read_by_count = _message_receipt_state(msg, user.id, members)
         views_count = 0
+    reactions = [] if msg.is_deleted else _message_reactions_map(db, [msg.id], user.id).get(msg.id, [])
     return serialize_message(
         msg,
         nickname,
@@ -1032,6 +1097,7 @@ def _serialize_for_user(
         view_chat_id=chat_id,
         views_count=views_count,
         read_by_count=read_by_count,
+        reactions=reactions,
     )
 
 
@@ -1072,6 +1138,7 @@ def list_messages(
         visible_ids = [msg.id for msg, _nickname in rows if not msg.is_deleted]
         record_message_views(db, user, visible_ids)
         counts = _view_counts(db, visible_ids)
+        reactions_map = _message_reactions_map(db, visible_ids, user.id)
         return [
             serialize_message(
                 msg,
@@ -1079,13 +1146,17 @@ def list_messages(
                 "sent",
                 view_chat_id=chat_id,
                 views_count=counts.get(msg.id, 0),
+                reactions=reactions_map.get(msg.id, []),
             )
             for msg, _nickname in rows
         ]
 
     members: list[ReceiptMember] = []
+    reactions_map: dict[int, list[schemas.ReactionSummary]] = {}
     if not is_favorites(chat_id):
         members = active_receipt_members(db, chat_id)
+        active_ids = [msg.id for msg, _nickname in rows if not msg.is_deleted]
+        reactions_map = _message_reactions_map(db, active_ids, user.id)
 
     results: list[schemas.MessageResponse] = []
     for msg, nickname in rows:
@@ -1097,6 +1168,7 @@ def list_messages(
                 status,
                 view_chat_id=chat_id,
                 read_by_count=read_by_count,
+                reactions=reactions_map.get(msg.id, []),
             )
         )
     return results
@@ -1415,6 +1487,9 @@ def delete_messages(db: Session, user: models.User, message_ids: list[int]) -> l
         msg.text = None
         msg.media_url = None
         msg.media_urls = None
+        db.query(models.MessageReaction).filter(models.MessageReaction.message_id == msg.id).delete(
+            synchronize_session=False
+        )
         results.append(
             schemas.MessageRemovedResponse(
                 id=msg.id,
@@ -1650,4 +1725,138 @@ def get_message_readers(
         chat_id=msg.chat_id,
         total_eligible=len(rows),
         readers=readers,
+    )
+
+
+def toggle_message_reaction(
+    db: Session,
+    user: models.User,
+    message_id: int,
+    raw_emoji: str,
+) -> schemas.MessageReactionResult:
+    """Ставит, заменяет или снимает реакцию текущего пользователя (одна на сообщение)."""
+    emoji = _normalize_reaction_emoji(raw_emoji)
+    msg = _get_message(db, message_id)
+    if msg.chat_id is None:
+        if msg.sender_id != user.id:
+            raise HTTPException(status_code=403, detail="Нет доступа к сообщению")
+        raise HTTPException(status_code=400, detail="В «Избранном» реакции недоступны")
+
+    chat = _get_chat(db, msg.chat_id)
+    member = (
+        db.query(models.ChatMember)
+        .filter(
+            models.ChatMember.chat_id == msg.chat_id,
+            models.ChatMember.user_id == user.id,
+        )
+        .first()
+    )
+    if member is None:
+        if chat.type == "channel":
+            raise HTTPException(status_code=403, detail="Подпишитесь на канал, чтобы ставить реакции")
+        raise HTTPException(status_code=403, detail="No access to this chat")
+
+    if msg.is_deleted:
+        raise HTTPException(status_code=400, detail="На удалённое сообщение нельзя поставить реакцию")
+
+    existing = (
+        db.query(models.MessageReaction)
+        .filter(
+            models.MessageReaction.message_id == msg.id,
+            models.MessageReaction.user_id == user.id,
+        )
+        .first()
+    )
+    if existing is not None:
+        if _REACTION_ALIASES.get(existing.emoji, existing.emoji) == emoji:
+            db.delete(existing)
+            active_emoji: str | None = None
+        else:
+            existing.emoji = emoji
+            existing.created_at = datetime.utcnow()
+            active_emoji = emoji
+        db.commit()
+    else:
+        db.add(models.MessageReaction(message_id=msg.id, user_id=user.id, emoji=emoji))
+        try:
+            db.commit()
+            active_emoji = emoji
+        except IntegrityError:
+            db.rollback()
+            row = (
+                db.query(models.MessageReaction)
+                .filter(
+                    models.MessageReaction.message_id == msg.id,
+                    models.MessageReaction.user_id == user.id,
+                )
+                .first()
+            )
+            if row is not None and _REACTION_ALIASES.get(row.emoji, row.emoji) == emoji:
+                db.delete(row)
+                active_emoji = None
+            elif row is not None:
+                row.emoji = emoji
+                row.created_at = datetime.utcnow()
+                active_emoji = emoji
+            else:
+                db.add(models.MessageReaction(message_id=msg.id, user_id=user.id, emoji=emoji))
+                active_emoji = emoji
+            db.commit()
+
+    reactions = _message_reactions_map(db, [msg.id], user.id).get(msg.id, [])
+    return schemas.MessageReactionResult(
+        message_id=msg.id,
+        chat_id=msg.chat_id,
+        active_emoji=active_emoji,
+        reactions=reactions,
+    )
+
+
+def get_message_reactions(
+    db: Session,
+    user: models.User,
+    message_id: int,
+) -> schemas.MessageReactionsListResponse:
+    """Возвращает авторов реакций на сообщение (для личных и групповых чатов)."""
+    msg = _get_message(db, message_id)
+    if msg.chat_id is None:
+        if msg.sender_id != user.id:
+            raise HTTPException(status_code=403, detail="Нет доступа к сообщению")
+        raise HTTPException(status_code=400, detail="В «Избранном» реакции недоступны")
+
+    if not can_access_chat(db, user, msg.chat_id):
+        raise HTTPException(status_code=403, detail="No access to this chat")
+    if is_channel_chat(db, msg.chat_id):
+        raise HTTPException(status_code=403, detail="Список отреагировавших недоступен в каналах")
+    if msg.is_deleted:
+        raise HTTPException(status_code=400, detail="Для удалённого сообщения реакции недоступны")
+
+    rows = (
+        db.query(models.User, models.MessageReaction)
+        .join(models.MessageReaction, models.MessageReaction.user_id == models.User.id)
+        .filter(
+            models.MessageReaction.message_id == msg.id,
+            models.User.deleted_at.is_(None),
+        )
+        .order_by(models.MessageReaction.created_at.desc(), models.User.id.asc())
+        .all()
+    )
+    authors = [
+        schemas.MessageReactionAuthorResponse(
+            id=react_user.id,
+            nickname=react_user.nickname,
+            username=react_user.username,
+            avatar_url=react_user.avatar_url,
+            emoji=_REACTION_ALIASES.get(reaction.emoji, reaction.emoji),
+            reacted_at=reaction.created_at,
+        )
+        for react_user, reaction in rows
+    ]
+    summaries = _message_reactions_map(db, [msg.id], user.id).get(msg.id, [])
+    return schemas.MessageReactionsListResponse(
+        message_id=msg.id,
+        chat_id=msg.chat_id,
+        total_count=len(authors),
+        summaries=summaries,
+        authors=authors,
     )

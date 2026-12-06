@@ -117,6 +117,12 @@ export const Realtime = {
             }));
             return;
         }
+        if (data.type === "message_reactions") {
+            document.dispatchEvent(new CustomEvent("messenger:message-reactions", {
+                detail: data
+            }));
+            return;
+        }
         if (data.type && data.type !== "message") return;
 
         if (typeof data.id === "number") {

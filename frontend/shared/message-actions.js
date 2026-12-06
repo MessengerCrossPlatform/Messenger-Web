@@ -8,6 +8,8 @@ import {
     appendMessage,
     messageMediaUrls,
     removeMessageRow,
+    renderMessage,
+    updateMessageReactions,
     updateMessageRow
 } from "./messages.js";
 import { Preferences } from "./preferences.js";
@@ -23,8 +25,12 @@ export const MessageActions = {
     onChanged: null,
     // В канале нет ответов на посты: это лента, а не переписка.
     isChannel: false,
+    isSubscribed: false,
 
     menu: null,
+    picker: null,
+    pickerMessageId: null,
+    pickerMessage: null,
     selectionMode: false,
     selected: new Map(),
 
@@ -35,6 +41,11 @@ export const MessageActions = {
     deleteResolve: null,
     readersMessageId: null,
     readersSeq: 0,
+    reactionsMessageId: null,
+    reactionsFilter: "all",
+    reactionsData: null,
+    reactionsSeq: 0,
+    reactionReqSeq: new Map(),
     lastLongPressAt: 0,
     suppressClick: false,
 
@@ -46,9 +57,11 @@ export const MessageActions = {
         this.onBeginEdit = onBeginEdit || null;
 
         this.ensureMenu();
+        this.ensureReactionPicker();
         this.ensureDeleteModal();
         this.ensureForwardModal();
         this.ensureReadersModal();
+        this.ensureReactionsModal();
         this.bindMessagesBox();
         this.bindSelectionPanel();
         this.bindComposerBanner();
@@ -65,11 +78,29 @@ export const MessageActions = {
 
     // ---------- Настройки общего рендера ----------
 
+    canReact() {
+        const chatId = this.getChatId();
+        if (chatId === null || chatId === CONFIG.FAVORITES_CHAT_ID) return false;
+        return this.isChannel ? Boolean(this.isSubscribed) : true;
+    },
+
+    canInspectReactions() {
+        const chatId = this.getChatId();
+        return !this.isChannel && chatId !== null && chatId !== CONFIG.FAVORITES_CHAT_ID;
+    },
+
     messageOptions() {
         return {
             classes: this.classes,
             showStatus: !this.isChannel && this.getChatId() !== CONFIG.FAVORITES_CHAT_ID,
             showViews: this.isChannel,
+            canReact: this.canReact(),
+            canInspectReactions: this.canInspectReactions(),
+            onReactionClick: (msg, emoji) => this.toggleReaction(msg, emoji),
+            onReactionDetails: (msg, emoji) => this.openReactionsDialog(msg, emoji),
+            onReactionPicker: this.mode === "desktop"
+                ? (msg, anchor) => this.toggleReactionPicker(msg, anchor)
+                : null,
             isSelected: (id) => this.selected.has(id),
             onToggleSelect: (msg) => this.toggleSelection(msg),
             onQuoteClick: (id) => this.jumpToMessage(id),
@@ -78,9 +109,25 @@ export const MessageActions = {
     },
 
     // Канал — лента постов: ответы и цитаты в ней не нужны.
-    setChannel(value) {
+    setChannel(value, subscribed = false) {
+        const prevCanReact = this.canReact();
         this.isChannel = Boolean(value);
+        this.isSubscribed = Boolean(subscribed);
         if (this.isChannel && this.reply) this.clearReply();
+        this.closeReactionPicker();
+        if (prevCanReact !== this.canReact()) {
+            this.refreshVisibleReactionStates();
+        }
+    },
+
+    refreshVisibleReactionStates() {
+        const box = this.box();
+        if (!box) return;
+        const options = this.messageOptions();
+        for (const row of box.querySelectorAll("[data-msg-id]")) {
+            if (!row.__message || row.__message.is_deleted) continue;
+            row.replaceWith(renderMessage(row.__message, options));
+        }
     },
 
     findMessage(messageId) {
@@ -107,6 +154,42 @@ export const MessageActions = {
 
     // ---------- Контекстное меню ----------
 
+    renderEmojiStrip(container, msg) {
+        const activeEmoji = (msg.reactions || []).find((item) => item.reacted)?.emoji || null;
+        for (const emoji of CONFIG.REACTION_EMOJIS) {
+            const btn = UI.el(
+                "button",
+                "ma-reaction-choice" + (emoji === activeEmoji ? " active" : ""),
+                emoji
+            );
+            btn.type = "button";
+            btn.dataset.reactEmoji = emoji;
+            btn.setAttribute("aria-label", `Реакция ${emoji}`);
+            btn.setAttribute("aria-pressed", emoji === activeEmoji ? "true" : "false");
+            container.appendChild(btn);
+        }
+    },
+
+    positionFloating(node, targetLeft, targetTop) {
+        const factor = Preferences.factor();
+        const rect = node.getBoundingClientRect();
+        const margin = 8;
+        const viewWidth = window.innerWidth / factor;
+        const viewHeight = window.innerHeight / factor;
+        const width = rect.width / factor;
+        const height = rect.height / factor;
+        const left = Math.min(
+            Math.max(margin, targetLeft),
+            Math.max(margin, viewWidth - width - margin)
+        );
+        const top = Math.min(
+            Math.max(margin, targetTop),
+            Math.max(margin, viewHeight - height - margin)
+        );
+        node.style.left = `${left}px`;
+        node.style.top = `${top}px`;
+    },
+
     ensureMenu() {
         if (this.menu) return;
         const menu = UI.el("div", "ma-menu hidden");
@@ -114,6 +197,13 @@ export const MessageActions = {
         menu.setAttribute("role", "menu");
         menu.addEventListener("contextmenu", (event) => event.preventDefault());
         menu.addEventListener("click", (event) => {
+            const reactBtn = event.target.closest("[data-react-emoji]");
+            if (reactBtn) {
+                const message = this.menuMessage;
+                this.closeMenu();
+                this.toggleReaction(message, reactBtn.dataset.reactEmoji);
+                return;
+            }
             const button = event.target.closest("[data-action]");
             if (!button || button.disabled) return;
             const message = this.menuMessage;
@@ -128,10 +218,19 @@ export const MessageActions = {
 
     openMenu(x, y, msg) {
         if (!msg) return;
+        this.closeReactionPicker();
         this.ensureMenu();
         this.menuMessage = msg;
         const menu = this.menu;
         menu.innerHTML = "";
+
+        if (this.canReact() && !msg.is_deleted && msg.status !== "pending") {
+            const bar = UI.el("div", "ma-reactions-bar");
+            bar.setAttribute("role", "group");
+            bar.setAttribute("aria-label", "Реакции");
+            this.renderEmojiStrip(bar, msg);
+            menu.appendChild(bar);
+        }
 
         const items = this.contextItems(msg);
         for (const item of items) {
@@ -152,6 +251,7 @@ export const MessageActions = {
             );
             const label = UI.el("span", "ma-menu-label", item.label);
             if (item.action === "readers") label.dataset.readersLabel = "1";
+            if (item.action === "reactions") label.dataset.reactionsLabel = "1";
             button.appendChild(label);
             menu.appendChild(button);
         }
@@ -160,26 +260,77 @@ export const MessageActions = {
         menu.style.left = "0px";
         menu.style.top = "0px";
 
-        // После отрисовки пододвигаем меню, чтобы оно не вышло за экран.
-        // Указатель и окно измеряются в экранных пикселях, а меню — в
-        // координатах #app-root, поэтому делим всё на коэффициент масштаба.
         const factor = Preferences.factor();
-        const rect = menu.getBoundingClientRect();
-        const margin = 8;
-        const viewWidth = window.innerWidth / factor;
-        const viewHeight = window.innerHeight / factor;
-        const menuWidth = rect.width / factor;
-        const menuHeight = rect.height / factor;
-        const left = Math.min(
-            Math.max(margin, x / factor),
-            Math.max(margin, viewWidth - menuWidth - margin)
-        );
-        const top = Math.min(
-            Math.max(margin, y / factor),
-            Math.max(margin, viewHeight - menuHeight - margin)
-        );
-        menu.style.left = `${left}px`;
-        menu.style.top = `${top}px`;
+        this.positionFloating(menu, x / factor, y / factor);
+    },
+
+    ensureReactionPicker() {
+        if (this.picker) return;
+        const picker = UI.el("div", "ma-reaction-picker hidden");
+        picker.id = "message-reaction-picker";
+        picker.setAttribute("role", "group");
+        picker.setAttribute("aria-label", "Выбрать реакцию");
+        picker.addEventListener("click", (event) => {
+            const reactBtn = event.target.closest("[data-react-emoji]");
+            if (!reactBtn) return;
+            const message = this.pickerMessage;
+            const emoji = reactBtn.dataset.reactEmoji;
+            this.closeReactionPicker();
+            this.toggleReaction(message, emoji);
+        });
+        (document.getElementById("app-root") || document.body).appendChild(picker);
+        this.picker = picker;
+    },
+
+    toggleReactionPicker(msg, anchor) {
+        if (!msg || msg.is_deleted || !this.canReact() || !anchor) return;
+        this.closeMenu();
+        this.ensureReactionPicker();
+        if (
+            this.pickerMessageId === msg.id
+            && !this.picker.classList.contains("hidden")
+        ) {
+            this.closeReactionPicker();
+            return;
+        }
+
+        this.closeReactionPicker();
+        this.pickerMessageId = msg.id;
+        this.pickerMessage = msg;
+        this.picker.innerHTML = "";
+        this.renderEmojiStrip(this.picker, msg);
+
+        const row = this.box()?.querySelector(`[data-msg-id="${msg.id}"]`);
+        if (row) row.classList.add("picker-open");
+
+        this.picker.classList.remove("hidden");
+        this.picker.style.left = "0px";
+        this.picker.style.top = "0px";
+
+        const factor = Preferences.factor();
+        const anchorRect = anchor.getBoundingClientRect();
+        const pickerRect = this.picker.getBoundingClientRect();
+        const width = pickerRect.width / factor;
+        const height = pickerRect.height / factor;
+        const centerX = (anchorRect.left + anchorRect.width / 2) / factor - width / 2;
+        const aboveY = anchorRect.top / factor - height - 6;
+        const belowY = anchorRect.bottom / factor + 6;
+        const targetY = aboveY >= 8 ? aboveY : belowY;
+        this.positionFloating(this.picker, centerX, targetY);
+    },
+
+    closeReactionPicker() {
+        const box = this.box();
+        if (box) {
+            for (const row of box.querySelectorAll(".picker-open")) {
+                row.classList.remove("picker-open");
+            }
+        }
+        if (this.picker) {
+            this.picker.classList.add("hidden");
+        }
+        this.pickerMessageId = null;
+        this.pickerMessage = null;
     },
 
     contextItems(msg) {
@@ -206,6 +357,19 @@ export const MessageActions = {
             items.push({ action: "reply", label: "Ответить", icon: "↩" });
         }
         items.push({ action: "forward", label: "Переслать", icon: "↪" });
+        if (this.canInspectReactions()) {
+            const reactionsTotal = (msg.reactions || []).reduce(
+                (sum, item) => sum + (Number(item.count) || 0),
+                0
+            );
+            if (reactionsTotal > 0) {
+                items.push({
+                    action: "reactions",
+                    label: `Реакции (${reactionsTotal})`,
+                    icon: "☺"
+                });
+            }
+        }
         if (mine) {
             if (!this.isChannel && this.getChatId() !== CONFIG.FAVORITES_CHAT_ID) {
                 const readCount = Number(msg.read_by_count) || 0;
@@ -242,9 +406,38 @@ export const MessageActions = {
         if (action === "copy") this.copyMessages([msg]);
         else if (action === "reply") this.beginReply(msg);
         else if (action === "forward") this.openForwardDialog([msg]);
+        else if (action === "reactions") this.openReactionsDialog(msg);
         else if (action === "readers") this.openReadersDialog(msg);
         else if (action === "edit") this.beginEdit(msg);
         else if (action === "delete") this.confirmAndDelete([msg]);
+    },
+
+    async toggleReaction(msg, emoji) {
+        if (!msg || msg.is_deleted || !this.canReact()) return;
+        const msgId = Number(msg.id);
+        if (!Number.isInteger(msgId) || msgId <= 0) return;
+
+        const chatId = this.getChatId();
+        const seq = (this.reactionReqSeq.get(msgId) || 0) + 1;
+        this.reactionReqSeq.set(msgId, seq);
+
+        try {
+            const result = await API.toggleReaction(msgId, emoji);
+            if (this.reactionReqSeq.get(msgId) !== seq) return;
+            if (this.getChatId() !== chatId) return;
+            updateMessageReactions(
+                this.box(),
+                { message_id: result.message_id, reactions: result.reactions },
+                this.messageOptions()
+            );
+            if (this.reactionsMessageId === msgId) {
+                this.refreshReactionsDialog();
+            }
+        } catch (err) {
+            if (this.reactionReqSeq.get(msgId) === seq) {
+                UI.toast(err.message);
+            }
+        }
     },
 
     // ---------- ПКМ и долгое нажатие ----------
@@ -287,8 +480,31 @@ export const MessageActions = {
             this.toggleSelection(row.__message);
         }, true);
 
-        box.addEventListener("scroll", () => this.closeMenu(), { passive: true });
-        window.addEventListener("resize", () => this.closeMenu());
+        box.addEventListener("dblclick", (event) => {
+            if (this.selectionMode || !this.canReact()) return;
+            if (!event.target.closest(".message-bubble, .m-bubble")) return;
+            if (
+                event.target.closest(
+                    ".message-reaction-pill, .message-quote.clickable, .message-image, .m-message-image, .message-react-btn, button, a"
+                )
+            ) {
+                return;
+            }
+            const row = event.target.closest("[data-msg-id]");
+            const msg = row?.__message;
+            if (!msg || msg.is_deleted || typeof msg.id !== "number") return;
+            window.getSelection?.()?.removeAllRanges?.();
+            this.toggleReaction(msg, Preferences.quickReaction());
+        });
+
+        box.addEventListener("scroll", () => {
+            this.closeMenu();
+            this.closeReactionPicker();
+        }, { passive: true });
+        window.addEventListener("resize", () => {
+            this.closeMenu();
+            this.closeReactionPicker();
+        });
 
         if (this.mode === "mobile") this.bindLongPress(box);
     },
@@ -297,7 +513,10 @@ export const MessageActions = {
         let timer = null;
         let startX = 0;
         let startY = 0;
+        let moved = false;
+        let longFired = false;
         let targetRow = null;
+        let lastTap = null;
 
         const cancel = () => {
             if (timer) clearTimeout(timer);
@@ -311,12 +530,16 @@ export const MessageActions = {
             cancel();
             startX = event.clientX;
             startY = event.clientY;
+            moved = false;
+            longFired = false;
             targetRow = event.target.closest("[data-msg-id]")
                 || this.messageRowAtY(startY);
             // Долгое нажатие выше или ниже сообщений ничего не открывает.
             if (!targetRow) return;
             timer = setTimeout(() => {
                 timer = null;
+                longFired = true;
+                lastTap = null;
                 this.suppressClick = true;
                 this.lastLongPressAt = Date.now();
                 if (navigator.vibrate) navigator.vibrate(10);
@@ -329,17 +552,49 @@ export const MessageActions = {
         }, { passive: true });
 
         box.addEventListener("pointermove", (event) => {
-            if (!timer) return;
             if (
                 Math.abs(event.clientX - startX) > 10
                 || Math.abs(event.clientY - startY) > 10
             ) {
+                moved = true;
                 cancel();
             }
         }, { passive: true });
 
-        box.addEventListener("pointerup", cancel, { passive: true });
-        box.addEventListener("pointercancel", cancel, { passive: true });
+        box.addEventListener("pointerup", (event) => {
+            cancel();
+            if (event.pointerType === "mouse" || moved || longFired) return;
+            if (this.selectionMode || !this.canReact()) return;
+            if (!event.target.closest(".message-bubble, .m-bubble")) {
+                lastTap = null;
+                return;
+            }
+            if (
+                event.target.closest(
+                    ".message-reaction-pill, .message-quote.clickable, .message-image, .m-message-image, button, a"
+                )
+            ) {
+                lastTap = null;
+                return;
+            }
+            const row = event.target.closest("[data-msg-id]");
+            const msg = row?.__message;
+            if (!msg || msg.is_deleted || typeof msg.id !== "number") {
+                lastTap = null;
+                return;
+            }
+            const now = Date.now();
+            if (lastTap && lastTap.msgId === msg.id && now - lastTap.time < 320) {
+                lastTap = null;
+                this.toggleReaction(msg, Preferences.quickReaction());
+            } else {
+                lastTap = { msgId: msg.id, time: now };
+            }
+        }, { passive: true });
+        box.addEventListener("pointercancel", () => {
+            cancel();
+            lastTap = null;
+        }, { passive: true });
 
         // После долгого нажатия браузер может прислать click — не даём ему
         // открыть картинку или переключить сообщение ещё раз.
@@ -762,6 +1017,12 @@ export const MessageActions = {
         if (Number(msg.id) === this.readersMessageId) {
             this.closeReadersModal();
         }
+        if (Number(msg.id) === this.reactionsMessageId) {
+            this.closeReactionsModal();
+        }
+        if (Number(msg.id) === this.pickerMessageId) {
+            this.closeReactionPicker();
+        }
         this.markQuotesDeleted(box, msg.id);
         this.selected.delete(msg.id);
         this.syncSelectionUI();
@@ -793,6 +1054,41 @@ export const MessageActions = {
     onAccountDeleted() {
         if (this.readersMessageId !== null) {
             this.refreshReadersDialog();
+        }
+        if (this.reactionsMessageId !== null) {
+            this.refreshReactionsDialog();
+        }
+    },
+
+    onMessageReactions(detail) {
+        if (!detail || Number(detail.chat_id) !== this.getChatId()) return;
+        const msgId = Number(detail.message_id);
+        const box = this.box();
+        if (box) {
+            updateMessageReactions(box, detail, this.messageOptions());
+        }
+        if (this.menu && !this.menu.classList.contains("hidden") && this.menuMessage?.id === msgId) {
+            const fresh = this.findMessage(msgId);
+            if (fresh) {
+                this.menuMessage = fresh;
+                const activeEmoji = (fresh.reactions || []).find((item) => item.reacted)?.emoji || null;
+                for (const btn of this.menu.querySelectorAll("[data-react-emoji]")) {
+                    const active = btn.dataset.reactEmoji === activeEmoji;
+                    btn.classList.toggle("active", active);
+                    btn.setAttribute("aria-pressed", active ? "true" : "false");
+                }
+                const label = this.menu.querySelector("[data-reactions-label]");
+                if (label) {
+                    const total = (fresh.reactions || []).reduce(
+                        (sum, item) => sum + (Number(item.count) || 0),
+                        0
+                    );
+                    label.textContent = `Реакции (${total})`;
+                }
+            }
+        }
+        if (this.reactionsMessageId === msgId) {
+            this.refreshReactionsDialog();
         }
     },
 
@@ -918,6 +1214,190 @@ export const MessageActions = {
         modal.setAttribute("aria-hidden", "true");
         this.readersMessageId = null;
         this.readersSeq += 1;
+    },
+
+    // ---------- Диалог реакций ----------
+
+    ensureReactionsModal() {
+        if (document.getElementById("ma-reactions-modal")) return;
+        const modal = UI.el("div", "ma-modal hidden");
+        modal.id = "ma-reactions-modal";
+        modal.setAttribute("aria-hidden", "true");
+
+        const backdrop = UI.el("div", "ma-modal-backdrop");
+        backdrop.addEventListener("click", () => this.closeReactionsModal());
+
+        const dialog = UI.el("div", "ma-dialog ma-dialog-small");
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+        dialog.setAttribute("aria-labelledby", "ma-reactions-title");
+
+        const title = UI.el("h2", "ma-dialog-title", "Реакции");
+        title.id = "ma-reactions-title";
+        const subtitle = UI.el("p", "ma-dialog-subtitle");
+        subtitle.id = "ma-reactions-subtitle";
+
+        const tabs = UI.el("div", "ma-reactions-tabs hidden");
+        tabs.id = "ma-reactions-tabs";
+        tabs.addEventListener("click", (event) => {
+            const tab = event.target.closest("[data-reaction-filter]");
+            if (!tab) return;
+            this.reactionsFilter = tab.dataset.reactionFilter;
+            this.renderReactionsModalContent();
+        });
+
+        const list = UI.el("div", "ma-readers-list");
+        list.id = "ma-reactions-list";
+
+        const actions = UI.el("div", "ma-dialog-actions");
+        const close = UI.el("button", "ma-btn ma-btn-ghost", "Закрыть");
+        close.type = "button";
+        close.addEventListener("click", () => this.closeReactionsModal());
+        actions.appendChild(close);
+
+        dialog.append(title, subtitle, tabs, list, actions);
+        modal.append(backdrop, dialog);
+        document.body.appendChild(modal);
+    },
+
+    async openReactionsDialog(msg, initialEmoji = "all") {
+        if (!msg || msg.is_deleted || !this.canInspectReactions()) return;
+        this.ensureReactionsModal();
+        const modal = document.getElementById("ma-reactions-modal");
+        const subtitle = document.getElementById("ma-reactions-subtitle");
+        const tabs = document.getElementById("ma-reactions-tabs");
+        const list = document.getElementById("ma-reactions-list");
+
+        this.reactionsMessageId = msg.id;
+        this.reactionsFilter = initialEmoji || "all";
+        this.reactionsData = null;
+        if (subtitle) subtitle.textContent = "";
+        if (tabs) {
+            tabs.innerHTML = "";
+            tabs.classList.add("hidden");
+        }
+        if (list) {
+            list.innerHTML = "";
+            list.appendChild(UI.el("div", "loading", "Загрузка…"));
+        }
+        modal.classList.remove("hidden");
+        modal.setAttribute("aria-hidden", "false");
+
+        await this.refreshReactionsDialog({ showError: true });
+    },
+
+    async refreshReactionsDialog({ showError = false } = {}) {
+        const msgId = this.reactionsMessageId;
+        if (msgId === null) return;
+        const seq = ++this.reactionsSeq;
+        const list = document.getElementById("ma-reactions-list");
+
+        try {
+            const data = await API.getMessageReactions(msgId);
+            if (seq !== this.reactionsSeq || this.reactionsMessageId !== msgId) return;
+            this.reactionsData = data;
+            this.renderReactionsModalContent();
+        } catch (err) {
+            if (seq !== this.reactionsSeq || this.reactionsMessageId !== msgId) return;
+            if (showError && list) {
+                list.innerHTML = "";
+                list.appendChild(UI.el("div", "ma-dialog-error", err.message));
+            }
+        }
+    },
+
+    renderReactionsModalContent() {
+        const data = this.reactionsData;
+        if (!data) return;
+        const subtitle = document.getElementById("ma-reactions-subtitle");
+        const tabs = document.getElementById("ma-reactions-tabs");
+        const list = document.getElementById("ma-reactions-list");
+        const authors = Array.isArray(data.authors) ? data.authors : [];
+        const summaries = Array.isArray(data.summaries) ? data.summaries : [];
+        const total = Number(data.total_count) || authors.length;
+
+        if (
+            this.reactionsFilter !== "all"
+            && !summaries.some((item) => item.emoji === this.reactionsFilter)
+        ) {
+            this.reactionsFilter = "all";
+        }
+
+        if (subtitle) {
+            subtitle.textContent = total > 0
+                ? `Всего реакций: ${total}`
+                : "Пока никто не поставил реакцию";
+        }
+
+        if (tabs) {
+            tabs.innerHTML = "";
+            if (summaries.length > 1) {
+                tabs.classList.remove("hidden");
+                const allBtn = UI.el(
+                    "button",
+                    "ma-reactions-tab" + (this.reactionsFilter === "all" ? " active" : ""),
+                    `Все ${total}`
+                );
+                allBtn.type = "button";
+                allBtn.dataset.reactionFilter = "all";
+                tabs.appendChild(allBtn);
+
+                for (const item of summaries) {
+                    const btn = UI.el(
+                        "button",
+                        "ma-reactions-tab" + (this.reactionsFilter === item.emoji ? " active" : ""),
+                        `${item.emoji} ${item.count}`
+                    );
+                    btn.type = "button";
+                    btn.dataset.reactionFilter = item.emoji;
+                    tabs.appendChild(btn);
+                }
+            } else {
+                tabs.classList.add("hidden");
+            }
+        }
+
+        if (list) {
+            list.innerHTML = "";
+            const visible = this.reactionsFilter === "all"
+                ? authors
+                : authors.filter((author) => author.emoji === this.reactionsFilter);
+            if (!visible.length) {
+                list.appendChild(
+                    UI.el("div", "ma-readers-empty", "Реакций пока нет")
+                );
+                return;
+            }
+            for (const author of visible) {
+                const item = UI.el("div", "ma-reader-item ma-reaction-author-item");
+                item.appendChild(
+                    UI.avatar(
+                        author.nickname,
+                        author.avatar_url,
+                        "user-search-avatar ma-reader-avatar"
+                    )
+                );
+                const text = UI.el("div", "ma-reader-text");
+                text.appendChild(UI.el("div", "ma-reader-name", author.nickname));
+                if (author.username) {
+                    text.appendChild(UI.el("div", "ma-reader-username", author.username));
+                }
+                const emoji = UI.el("span", "ma-reaction-author-emoji", author.emoji);
+                item.append(text, emoji);
+                list.appendChild(item);
+            }
+        }
+    },
+
+    closeReactionsModal() {
+        const modal = document.getElementById("ma-reactions-modal");
+        if (!modal) return;
+        modal.classList.add("hidden");
+        modal.setAttribute("aria-hidden", "true");
+        this.reactionsMessageId = null;
+        this.reactionsData = null;
+        this.reactionsFilter = "all";
+        this.reactionsSeq += 1;
     },
 
     // ---------- Диалог пересылки ----------
@@ -1172,6 +1652,10 @@ export const MessageActions = {
                 this.closeMenu();
                 return;
             }
+            if (this.picker && !this.picker.classList.contains("hidden")) {
+                this.closeReactionPicker();
+                return;
+            }
             if (this.deleteResolve) {
                 this.closeDeleteModal(false);
                 return;
@@ -1184,6 +1668,11 @@ export const MessageActions = {
             const readers = document.getElementById("ma-readers-modal");
             if (readers && !readers.classList.contains("hidden")) {
                 this.closeReadersModal();
+                return;
+            }
+            const reactions = document.getElementById("ma-reactions-modal");
+            if (reactions && !reactions.classList.contains("hidden")) {
+                this.closeReactionsModal();
                 return;
             }
             if (this.edit) {
@@ -1199,16 +1688,26 @@ export const MessageActions = {
 
         // Клик вне меню закрывает его
         document.addEventListener("pointerdown", (event) => {
-            if (!this.menu || this.menu.classList.contains("hidden")) return;
-            if (this.menu.contains(event.target)) return;
-            this.closeMenu();
+            if (this.menu && !this.menu.classList.contains("hidden")) {
+                if (!this.menu.contains(event.target)) this.closeMenu();
+            }
+            if (this.picker && !this.picker.classList.contains("hidden")) {
+                if (
+                    !this.picker.contains(event.target)
+                    && !event.target.closest(".message-react-btn")
+                ) {
+                    this.closeReactionPicker();
+                }
+            }
         });
     },
 
     reset() {
         this.closeMenu();
+        this.closeReactionPicker();
         this.closeForwardDialog();
         this.closeReadersModal();
+        this.closeReactionsModal();
         this.closeDeleteModal(false);
         this.exitSelection();
         this.reply = null;

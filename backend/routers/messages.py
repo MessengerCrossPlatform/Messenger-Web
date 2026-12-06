@@ -115,6 +115,44 @@ def get_message_readers(
     return services.get_message_readers(db, current_user, message_id)
 
 
+@router.post("/{message_id}/reaction", response_model=schemas.MessageReactionResult)
+def toggle_message_reaction(
+    message_id: int,
+    payload: schemas.MessageReactionUpdate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Ставит, заменяет или снимает реакцию текущего пользователя на сообщение."""
+    result = services.toggle_message_reaction(db, current_user, message_id, payload.emoji)
+    recipients = services.chat_member_ids(db, result.chat_id)
+    actor_event = events.build_reactions_event(
+        result.chat_id,
+        result.message_id,
+        [item.model_dump() for item in result.reactions],
+    )
+    other_recipients = [user_id for user_id in recipients if user_id != current_user.id]
+    background_tasks.add_task(events.publish, [current_user.id], actor_event)
+    if other_recipients:
+        public_event = events.build_reactions_event(
+            result.chat_id,
+            result.message_id,
+            [{"emoji": item.emoji, "count": item.count} for item in result.reactions],
+        )
+        background_tasks.add_task(events.publish, other_recipients, public_event)
+    return result
+
+
+@router.get("/{message_id}/reactions", response_model=schemas.MessageReactionsListResponse)
+def get_message_reactions(
+    message_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Список пользователей, поставивших реакции (кроме каналов и «Избранного»)."""
+    return services.get_message_reactions(db, current_user, message_id)
+
+
 @router.post("/upload", response_model=schemas.MessageResponse)
 async def upload_image(
     background_tasks: BackgroundTasks,

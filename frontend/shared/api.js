@@ -196,6 +196,17 @@ export const API = {
         return this.request(`/api/messages/${messageId}/readers`);
     },
 
+    toggleReaction(messageId, emoji) {
+        return this.request(`/api/messages/${messageId}/reaction`, {
+            method: "POST",
+            body: JSON.stringify({ emoji })
+        });
+    },
+
+    getMessageReactions(messageId) {
+        return this.request(`/api/messages/${messageId}/reactions`);
+    },
+
     sendMessage(chatId, text, replyToId = null) {
         const payload = { chat_id: chatId, text };
         if (replyToId) payload.reply_to_id = replyToId;
