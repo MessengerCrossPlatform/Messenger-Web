@@ -105,6 +105,8 @@ CREATE TABLE messages (
     sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     text TEXT DEFAULT NULL,
     media_url TEXT DEFAULT NULL,
+    -- JSON-массив всех картинок; media_url хранит первую для старых клиентов.
+    media_urls TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     -- Снимок цитаты на момент ответа: оригинал может быть удалён или изменён.

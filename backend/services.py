@@ -1,5 +1,6 @@
 """Бизнес-логика чатов, сообщений и контактов. Роутеры только разбирают HTTP и зовут сюда."""
 
+import json
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
@@ -860,6 +861,27 @@ def _message_status(msg: models.Message, user_id: int, delivered_to: int, read_b
     return "sent"
 
 
+def message_media_urls(msg: models.Message) -> list[str]:
+    """Все картинки сообщения: JSON-массив или одиночный media_url у старых записей."""
+    raw = getattr(msg, "media_urls", None)
+    if raw:
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = None
+        if isinstance(parsed, list):
+            urls = [url for url in parsed if isinstance(url, str) and url]
+            if urls:
+                return urls
+    return [msg.media_url] if msg.media_url else []
+
+
+def encode_media_urls(urls: list[str] | None) -> str | None:
+    """Складывает ссылки в JSON; пустой список хранится как NULL."""
+    cleaned = [url for url in urls or [] if url]
+    return json.dumps(cleaned) if cleaned else None
+
+
 def serialize_message(
     msg: models.Message,
     nickname: str | None,
@@ -881,6 +903,7 @@ def serialize_message(
         # У заглушки не должно быть ни текста, ни картинки, ни цитаты.
         text=None if deleted else msg.text,
         media_url=None if deleted else msg.media_url,
+        media_urls=[] if deleted else message_media_urls(msg),
         created_at=msg.created_at,
         reply_to_id=None if deleted else msg.reply_to_id,
         reply_to_nickname=None if deleted else msg.reply_to_nickname,
@@ -1108,16 +1131,21 @@ def _insert_message(
     text: str | None,
     reply_to_id: int | None,
     media_url: str | None = None,
+    media_urls: list[str] | None = None,
     reply_to_nickname: str | None = None,
     reply_to_text: str | None = None,
     forwarded_from_nickname: str | None = None,
 ) -> models.Message:
+    urls = [url for url in media_urls or [] if url]
+    if not urls and media_url:
+        urls = [media_url]
     # В избранном chat_id не хранится — строка в chats просто не нужна
     msg = models.Message(
         chat_id=None if is_favorites(chat_id) else chat_id,
         sender_id=user.id,
         text=text,
-        media_url=media_url,
+        media_url=urls[0] if urls else None,
+        media_urls=encode_media_urls(urls),
         reply_to_id=reply_to_id,
         reply_to_nickname=reply_to_nickname,
         reply_to_text=reply_to_text,
@@ -1200,11 +1228,14 @@ def create_image_message(
     db: Session,
     user: models.User,
     chat_id: int,
-    media_url: str,
+    media_urls: list[str],
     caption: str | None = None,
     reply_to_id: int | None = None,
 ) -> schemas.MessageResponse:
-    """Сообщение с картинкой: файл уже лежит на диске, в БД пишем только путь."""
+    """Сообщение с картинками: файлы уже лежат на диске, в БД пишем только пути."""
+    urls = [url for url in media_urls if url]
+    if not urls:
+        raise HTTPException(status_code=400, detail="Не выбрано ни одной фотографии")
     channel_title = _require_post_access(db, user, chat_id)
     if channel_title is not None and reply_to_id is not None:
         raise HTTPException(status_code=400, detail="В канале нельзя отвечать на посты")
@@ -1218,7 +1249,7 @@ def create_image_message(
         chat_id,
         text,
         reply_to_id,
-        media_url=media_url,
+        media_urls=urls,
         reply_to_nickname=reply_nickname,
         reply_to_text=reply_text,
     )
@@ -1293,8 +1324,10 @@ def edit_message(
 
     msg.text = normalized_text
     if new_media_url:
-        # Старый файл не удаляем: на него могут ссылаться пересланные копии.
+        # Замена картинки снова делает сообщение одиночным. Старый файл не
+        # удаляем: на него могут ссылаться пересланные копии.
         msg.media_url = new_media_url
+        msg.media_urls = encode_media_urls([new_media_url])
     msg.edited_at = datetime.utcnow()
     db.commit()
     db.refresh(msg)
@@ -1356,6 +1389,7 @@ def delete_messages(db: Session, user: models.User, message_ids: list[int]) -> l
         msg.is_deleted = True
         msg.text = None
         msg.media_url = None
+        msg.media_urls = None
         results.append(
             schemas.MessageRemovedResponse(
                 id=msg.id,
@@ -1425,11 +1459,13 @@ def forward_messages(
             # даже если тот сам был переслан раньше. Для поста канала
             # подписываем источник названием канала, а не именем владельца.
             source_label = _channel_title(db, source.chat_id) or nickname
+            source_urls = message_media_urls(source)
             msg = models.Message(
                 chat_id=None if is_favorites(target) else target,
                 sender_id=user.id,
                 text=source.text,
-                media_url=source.media_url,
+                media_url=source_urls[0] if source_urls else None,
+                media_urls=encode_media_urls(source_urls),
                 reply_to_id=None,
                 reply_to_nickname=source.reply_to_nickname if keep_reply else None,
                 reply_to_text=source.reply_to_text if keep_reply else None,

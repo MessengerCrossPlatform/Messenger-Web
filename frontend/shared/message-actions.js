@@ -6,6 +6,7 @@ import { API } from "./api.js";
 import { CONFIG } from "./config.js";
 import {
     appendMessage,
+    messageMediaUrls,
     removeMessageRow,
     updateMessageRow
 } from "./messages.js";
@@ -35,11 +36,12 @@ export const MessageActions = {
     lastLongPressAt: 0,
     suppressClick: false,
 
-    init({ mode, classes, getChatId, onChanged }) {
+    init({ mode, classes, getChatId, onChanged, onBeginEdit }) {
         this.mode = mode;
         this.classes = classes;
         this.getChatId = getChatId;
         this.onChanged = onChanged || null;
+        this.onBeginEdit = onBeginEdit || null;
 
         this.ensureMenu();
         this.ensureDeleteModal();
@@ -537,7 +539,7 @@ export const MessageActions = {
         this.reply = msg;
         const preview = msg.is_deleted
             ? "Сообщение удалено"
-            : (msg.text || (msg.media_url ? "📷 Изображение" : "Сообщение"));
+            : (msg.text || (messageMediaUrls(msg).length ? "📷 Изображение" : "Сообщение"));
         this.showBanner(
             "reply",
             "Ответ",
@@ -570,6 +572,9 @@ export const MessageActions = {
         }
         if (this.edit) this.cancelEdit();
         this.reply = null;
+        // Неотправленные фото к правке не относятся: иначе Enter отправил бы
+        // их отдельным сообщением вместо сохранения изменений.
+        this.onBeginEdit?.();
 
         const input = this.input();
         this.edit = {
@@ -585,7 +590,7 @@ export const MessageActions = {
             input.setSelectionRange(input.value.length, input.value.length);
         }
 
-        const preview = msg.media_url && !msg.text
+        const preview = messageMediaUrls(msg).length && !msg.text
             ? "Подпись к изображению"
             : (msg.text || "Без текста");
         this.showBanner("edit", "Редактирование", "Изменение сообщения", preview);
@@ -626,7 +631,9 @@ export const MessageActions = {
     canSaveEdit(text) {
         if (!this.edit) return false;
         const hasText = Boolean(text && text.trim());
-        const hasImage = Boolean(this.edit.file || this.edit.message.media_url);
+        const hasImage = Boolean(
+            this.edit.file || messageMediaUrls(this.edit.message).length
+        );
         if (!hasText && !hasImage) {
             UI.toast("Введите текст или прикрепите изображение");
             return false;

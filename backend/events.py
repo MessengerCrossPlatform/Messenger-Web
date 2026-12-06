@@ -115,6 +115,7 @@ def build_event(msg, chat_id: int, sender_nickname: str | None) -> dict:
         "sender_nickname": sender_nickname,
         "text": msg.text,
         "media_url": msg.media_url,
+        "media_urls": services.message_media_urls(msg),
         # Именно isoformat, а не str: браузер не понимает "2026-10-13 10:16:18"
         # через пробел и показал бы Invalid Date. Формат совпадает с REST.
         "created_at": schemas.as_utc(msg.created_at).isoformat(),
@@ -138,6 +139,7 @@ def build_response_event(event_type: str, msg) -> dict:
         "sender_nickname": msg.sender_nickname,
         "text": msg.text,
         "media_url": msg.media_url,
+        "media_urls": services.message_media_urls(msg),
         "created_at": schemas.as_utc(msg.created_at).isoformat(),
         "reply_to_id": msg.reply_to_id,
         "reply_to_nickname": msg.reply_to_nickname,

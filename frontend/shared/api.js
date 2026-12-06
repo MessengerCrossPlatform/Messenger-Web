@@ -243,10 +243,17 @@ export const API = {
         });
     },
 
-    uploadImage(chatId, file, caption = "", replyToId = null) {
+    // До 5 фото одним сообщением. Для одного файла оставляем старое поле
+    // `file`: так запрос понимает и прежняя версия сервера.
+    uploadImages(chatId, files, caption = "", replyToId = null) {
         const form = new FormData();
         form.append("chat_id", chatId);
-        form.append("file", file);
+        const list = Array.from(files || []);
+        if (list.length === 1) {
+            form.append("file", list[0]);
+        } else {
+            for (const file of list) form.append("files", file);
+        }
         if (caption) form.append("caption", caption);
         if (replyToId) form.append("reply_to_id", replyToId);
 
@@ -258,6 +265,10 @@ export const API = {
             Realtime.markSeen(msg.id);
             return msg;
         });
+    },
+
+    uploadImage(chatId, file, caption = "", replyToId = null) {
+        return this.uploadImages(chatId, [file], caption, replyToId);
     },
 
     uploadAvatar(file) {
