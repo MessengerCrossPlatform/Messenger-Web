@@ -23,7 +23,9 @@ export const MessageActions = {
     classes: null,
     getChatId: () => null,
     onChanged: null,
-    // В канале нет ответов на посты: это лента, а не переписка.
+    // "private" | "group" | "channel". Списки прочитавших и авторов реакций
+    // показываются только в группах; в канале нет ответов на посты.
+    chatType: "private",
     isChannel: false,
     isSubscribed: false,
 
@@ -84,9 +86,21 @@ export const MessageActions = {
         return this.isChannel ? Boolean(this.isSubscribed) : true;
     },
 
-    canInspectReactions() {
+    isGroupChat() {
         const chatId = this.getChatId();
-        return !this.isChannel && chatId !== null && chatId !== CONFIG.FAVORITES_CHAT_ID;
+        return (
+            this.chatType === "group"
+            && chatId !== null
+            && chatId !== CONFIG.FAVORITES_CHAT_ID
+        );
+    },
+
+    canInspectReaders() {
+        return this.isGroupChat();
+    },
+
+    canInspectReactions() {
+        return this.isGroupChat();
     },
 
     messageOptions() {
@@ -108,14 +122,19 @@ export const MessageActions = {
         };
     },
 
-    // Канал — лента постов: ответы и цитаты в ней не нужны.
-    setChannel(value, subscribed = false) {
+    // Контекст открытого чата: личные/группы/каналы и подписка на канал.
+    setChatContext(chatType, subscribed = false) {
         const prevCanReact = this.canReact();
-        this.isChannel = Boolean(value);
+        const prevCanInspect = this.canInspectReactions();
+        this.chatType = chatType || "private";
+        this.isChannel = this.chatType === "channel";
         this.isSubscribed = Boolean(subscribed);
         if (this.isChannel && this.reply) this.clearReply();
         this.closeReactionPicker();
-        if (prevCanReact !== this.canReact()) {
+        if (
+            prevCanReact !== this.canReact()
+            || prevCanInspect !== this.canInspectReactions()
+        ) {
             this.refreshVisibleReactionStates();
         }
     },
@@ -371,7 +390,7 @@ export const MessageActions = {
             }
         }
         if (mine) {
-            if (!this.isChannel && this.getChatId() !== CONFIG.FAVORITES_CHAT_ID) {
+            if (this.canInspectReaders()) {
                 const readCount = Number(msg.read_by_count) || 0;
                 items.push({
                     action: "readers",
@@ -1128,7 +1147,7 @@ export const MessageActions = {
     },
 
     async openReadersDialog(msg) {
-        if (!msg || msg.is_deleted) return;
+        if (!msg || msg.is_deleted || !this.canInspectReaders()) return;
         this.ensureReadersModal();
         const modal = document.getElementById("ma-readers-modal");
         const subtitle = document.getElementById("ma-readers-subtitle");

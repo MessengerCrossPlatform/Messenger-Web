@@ -472,7 +472,7 @@ export const Chat = {
         this.chatAvatarUrl = null;
         this.chatSubscribed = false;
         this.chatOwnerId = null;
-        MessageActions.setChannel(false, false);
+        MessageActions.setChatContext("private", false);
         ChannelBar.hide();
 
         document.getElementById("chat-window").classList.add("hidden");
@@ -611,7 +611,7 @@ export const Chat = {
         } else {
             ChannelBar.hide();
         }
-        MessageActions.setChannel(isChannel, this.chatSubscribed);
+        MessageActions.setChatContext(this.chatType, this.chatSubscribed);
     },
 
     updateContactSuggestion() {

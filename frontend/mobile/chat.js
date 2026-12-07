@@ -319,7 +319,7 @@ export const MobileChat = {
         } else {
             ChannelBar.hide();
         }
-        MessageActions.setChannel(isChannel, this.chatSubscribed);
+        MessageActions.setChatContext(this.chatType, this.chatSubscribed);
     },
 
     setChatAvatar(title, avatarUrl, peerId = null) {
