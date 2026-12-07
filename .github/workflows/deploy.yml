@@ -32,6 +32,11 @@ jobs:
               --max-time 10 "http://$SSH_HOST:8000/api/health" || true
           done
 
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Deploy over SSH
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -71,6 +76,16 @@ jobs:
                 "$SSH_USER@$SSH_HOST:/root/web-push-vapid.json"
           fi
 
+          # Передаём код по SSH через git bundle, чтобы серверу не нужен был
+          # прямой доступ к github.com:443 при git fetch.
+          git bundle create "$RUNNER_TEMP/deploy.bundle" HEAD
+          scp -i "$HOME/.ssh/deploy_key" \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=20 \
+              "$RUNNER_TEMP/deploy.bundle" \
+              "$SSH_USER@$SSH_HOST:/root/deploy.bundle"
+
           # ServerAliveInterval не даёт промежуточному NAT закрыть соединение,
           # пока на сервере молча выполняется долгая операция (например, миграция).
           ssh -i "$HOME/.ssh/deploy_key" \
@@ -84,6 +99,9 @@ jobs:
           set -euo pipefail
 
           cd /root/Messenger
+          MIGRATE_DIR=""
+          trap 'rm -rf "${MIGRATE_DIR}" /root/deploy.bundle' EXIT
+          PREV_COMMIT=$(git rev-parse HEAD)
           echo "Было: $(git rev-parse --short HEAD)"
 
           # FCM: путь к сервисному аккаунту Firebase передаём сервису через
@@ -200,8 +218,9 @@ jobs:
           systemctl reload nginx
           echo "Web Push: HTTPS на https://$WEB_DOMAIN"
 
-          git fetch --prune origin main
-          NEW_COMMIT=$(git rev-parse origin/main)
+          git fetch --force /root/deploy.bundle HEAD:refs/remotes/origin/main
+          NEW_COMMIT=$(git rev-parse refs/remotes/origin/main)
+          rm -f /root/deploy.bundle
           echo "Новый коммит: $(git log -1 --oneline "$NEW_COMMIT")"
 
           # Реквизиты совпадают с умолчаниями backend/database.py. Если на
@@ -228,7 +247,6 @@ jobs:
           # Миграции берём из нового коммита, но рабочее дерево пока не трогаем.
           # Если миграция упадёт, старый код и старый сервис останутся на месте.
           MIGRATE_DIR=$(mktemp -d)
-          trap 'rm -rf "$MIGRATE_DIR"' EXIT
           git archive "$NEW_COMMIT" backend/migrate.py migrations \
             | tar -x -C "$MIGRATE_DIR"
           # Если таблицу держит чужая транзакция, лучше упасть за 30 секунд,
@@ -239,10 +257,13 @@ jobs:
           git reset --hard "$NEW_COMMIT"
           echo "Стало: $(git log -1 --oneline)"
 
-          # Зависимости ставятся в venv на сервере, он в .gitignore и не перезаписывается.
-          ./backend/venv/bin/python -m pip install \
-            --quiet --disable-pip-version-check \
-            -r backend/requirements.txt
+          # Зависимости ставятся в venv на сервере только при изменении
+          # requirements.txt, чтобы не зависеть от сети до PyPI.
+          if ! git diff --quiet "$PREV_COMMIT" "$NEW_COMMIT" -- backend/requirements.txt; then
+            ./backend/venv/bin/python -m pip install \
+              --quiet --disable-pip-version-check \
+              -r backend/requirements.txt
+          fi
 
           systemctl restart messenger
 
