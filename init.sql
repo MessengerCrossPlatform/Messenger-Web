@@ -89,6 +89,11 @@ CREATE TABLE chat_members (
     -- По ним отправитель понимает, какие галочки показывать.
     last_delivered_message_id INTEGER DEFAULT NULL,
     last_read_message_id INTEGER DEFAULT NULL,
+    -- Личные настройки участника: закрепление чата и скрытие из списка.
+    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    pinned_at TIMESTAMP DEFAULT NULL,
+    is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+    hidden_at TIMESTAMP DEFAULT NULL,
     PRIMARY KEY (chat_id, user_id)
 );
 
@@ -116,7 +121,11 @@ CREATE TABLE messages (
     edited_at TIMESTAMP DEFAULT NULL,
     -- Немедленный отправитель оригинала при пересылке.
     forwarded_from_nickname VARCHAR(30) DEFAULT NULL,
-    is_deleted BOOLEAN DEFAULT FALSE
+    is_deleted BOOLEAN DEFAULT FALSE,
+    -- Закреплённое сообщение чата (не больше одного на чат).
+    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    pinned_at TIMESTAMP DEFAULT NULL,
+    pinned_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
 
 -- last_message_id ссылается на messages, поэтому добавляем после её создания
@@ -185,6 +194,12 @@ CREATE INDEX idx_messages_chat_created ON messages(chat_id, created_at DESC);
 CREATE INDEX idx_messages_chat_id_desc ON messages(chat_id, id DESC);
 CREATE INDEX idx_messages_sender ON messages(sender_id);
 CREATE INDEX idx_chat_members_user ON chat_members(user_id);
+-- Поиск закреплённого сообщения при открытии чата.
+CREATE INDEX idx_messages_pinned
+    ON messages(chat_id) WHERE is_pinned = TRUE;
+-- Закреплённые и скрытые чаты в списке пользователя.
+CREATE INDEX idx_chat_members_hidden
+    ON chat_members(user_id) WHERE is_hidden = TRUE;
 CREATE INDEX idx_message_views_user ON message_views(user_id);
 CREATE INDEX idx_message_reactions_user ON message_reactions(user_id);
 CREATE INDEX idx_contacts_user ON contacts(user_id);

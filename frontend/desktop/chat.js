@@ -19,6 +19,8 @@ import {
     updateMessageViews
 } from "../shared/messages.js";
 import { MessageActions } from "../shared/message-actions.js";
+import { ChatListActions } from "../shared/chat-list-actions.js";
+import { PinnedMessage } from "../shared/pinned-message.js";
 import { UserSearch } from "../shared/user-search.js";
 import { GroupInfo } from "../shared/group-info.js";
 import { ChannelBar, ChannelInfo } from "../shared/channels.js";
@@ -52,6 +54,18 @@ export const Chat = {
             // В режиме правки скрепка заменяет картинку сообщения, а не
             // добавляет вложение к новому.
             onEditImage: (file) => MessageActions.setEditImage(file)
+        });
+        // Список чатов: закрепление и удаление через правую кнопку, «⋯»
+        // или долгое нажатие. После действия список перечитывает сервер.
+        ChatListActions.init(({ deletedChatId } = {}) => {
+            if (deletedChatId !== undefined && deletedChatId === this.currentChatId) {
+                this.closeChat();
+            }
+            this.loadChats();
+        });
+        // Полоса закреплённого сообщения над лентой: переход по клику.
+        PinnedMessage.init({
+            onJump: (messageId) => MessageActions.jumpToMessage(messageId)
         });
 
         document.getElementById("message-form").onsubmit = (e) => this.sendMessage(e);
@@ -273,7 +287,14 @@ export const Chat = {
                 item.title = title;
 
                 const body = UI.el("div", "chat-item-body");
-                body.appendChild(UI.el("div", "chat-item-title", title));
+                const titleNode = UI.el("div", "chat-item-title");
+                if (chat.is_pinned) {
+                    const pin = UI.el("span", "chat-pin-mark", "📌");
+                    pin.title = "Закреплённый чат";
+                    titleNode.appendChild(pin);
+                }
+                titleNode.appendChild(document.createTextNode(title));
+                body.appendChild(titleNode);
                 body.appendChild(UI.el("div", "chat-item-preview",
                     chat.last_message || "Нет сообщений"));
                 item.append(avatar, body);
@@ -292,6 +313,22 @@ export const Chat = {
                     item.appendChild(badge);
                 }
                 item.onclick = () => this.openChatFromResponse(chat);
+
+                // Кнопка «⋯» — меню закрепления и удаления чата. У
+                // «Избранного» его нет: этот чат удалять нельзя.
+                if (!chat.is_favorites) {
+                    const menuBtn = UI.el("button", "chat-item-menu-btn", "⋯");
+                    menuBtn.type = "button";
+                    menuBtn.title = "Действия с чатом";
+                    menuBtn.setAttribute("aria-label", `Действия с чатом «${title}»`);
+                    menuBtn.onclick = (event) => {
+                        event.stopPropagation();
+                        const rect = menuBtn.getBoundingClientRect();
+                        ChatListActions.open(rect.left, rect.bottom + 4, chat);
+                    };
+                    item.appendChild(menuBtn);
+                    ChatListActions.attach(item, chat);
+                }
                 list.appendChild(item);
             }
 
@@ -401,6 +438,12 @@ export const Chat = {
         this.statusBounds.delete(chatId);
         await loadMessageHistory(box, chatId, this.messageOptions());
         this.applyCachedStatuses(chatId);
+        // Закреплённое сообщение грузим после ленты: полоса над ней
+        // ссылается на строку, к которой будет прокручивать.
+        const isChannel = this.chatType === "channel";
+        await PinnedMessage.load(chatId, {
+            canUnpin: !isChannel || this.chatOwnerId === Session.userId()
+        });
         // Открыли чат — всё входящее в ленте получено и (в видимой вкладке) прочитано.
         // В канале отметок о прочтении нет: там считаются просмотры постов.
         if (this.chatType !== "channel") {
@@ -473,6 +516,7 @@ export const Chat = {
         this.chatSubscribed = false;
         this.chatOwnerId = null;
         MessageActions.setChatContext("private", false);
+        PinnedMessage.close();
         ChannelBar.hide();
 
         document.getElementById("chat-window").classList.add("hidden");
@@ -611,7 +655,8 @@ export const Chat = {
         } else {
             ChannelBar.hide();
         }
-        MessageActions.setChatContext(this.chatType, this.chatSubscribed);
+        MessageActions.setChatContext(this.chatType, this.chatSubscribed, isOwner);
+        PinnedMessage.setCanUnpin(!isChannel || isOwner);
     },
 
     updateContactSuggestion() {

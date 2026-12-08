@@ -129,6 +129,7 @@ def build_event(msg, chat_id: int, sender_nickname: str | None) -> dict:
         "edited_at": schemas.as_utc(msg.edited_at).isoformat() if msg.edited_at else None,
         "forwarded_from_nickname": msg.forwarded_from_nickname,
         "is_deleted": bool(msg.is_deleted),
+        "is_pinned": bool(getattr(msg, "is_pinned", False)) and not bool(msg.is_deleted),
         "read_by_count": getattr(msg, "read_by_count", 0),
         "views_count": getattr(msg, "views_count", 0),
         "reactions": _event_reactions(msg),
@@ -153,6 +154,7 @@ def build_response_event(event_type: str, msg) -> dict:
         "edited_at": schemas.as_utc(msg.edited_at).isoformat() if msg.edited_at else None,
         "forwarded_from_nickname": msg.forwarded_from_nickname,
         "is_deleted": bool(msg.is_deleted),
+        "is_pinned": bool(getattr(msg, "is_pinned", False)) and not bool(msg.is_deleted),
         "status": getattr(msg, "status", "sent"),
         "read_by_count": getattr(msg, "read_by_count", 0),
         "views_count": getattr(msg, "views_count", 0),
@@ -402,6 +404,18 @@ def build_reactions_event(chat_id: int, message_id: int, reactions: list[dict]) 
         "message_id": message_id,
         "reactions": reactions,
     }
+
+
+def build_pin_event(event_type: str, msg, chat_id: int) -> dict:
+    """Событие закрепления/открепления сообщения.
+
+    Для «Избранного» msg.chat_id = NULL, поэтому клиентский -1 передаём явно.
+    В событии едет полное сообщение: клиент обновит и строку в ленте,
+    и полосу закреплённого над ней.
+    """
+    event = build_response_event(event_type, msg)
+    event["chat_id"] = chat_id
+    return event
 
 
 def build_chat_event(chat_id: int) -> dict:

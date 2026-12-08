@@ -471,6 +471,12 @@ export function renderMessage(msg, options) {
     if (msg.edited_at && !msg.is_deleted) {
         meta.appendChild(UI.el("span", "message-edited", "изменено"));
     }
+    // Закрепление видно и в ленте: маленький значок рядом со временем.
+    if (msg.is_pinned && !msg.is_deleted) {
+        const pin = UI.el("span", "message-pinned-mark", "📌");
+        pin.title = "Закреплённое сообщение";
+        meta.appendChild(pin);
+    }
     // У поста канала под временем показываем уникальные просмотры.
     // У ещё не подтверждённого черновика счётчика нет.
     if (options.showViews && !msg.is_deleted && msg.status !== "pending") {

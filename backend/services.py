@@ -237,11 +237,23 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
             last_msg.media_url,
             last_msg.created_at,
             last_msg.is_deleted,
+            models.ChatMember.is_pinned,
+            models.ChatMember.pinned_at,
         )
         .join(models.ChatMember, models.ChatMember.chat_id == models.Chat.id)
         .outerjoin(last_msg, models.Chat.last_message_id == last_msg.id)
-        .filter(models.ChatMember.user_id == user.id)
-        .order_by(func.coalesce(last_msg.created_at, models.Chat.created_at).desc())
+        .filter(
+            models.ChatMember.user_id == user.id,
+            # Удалённый пользователем чат скрыт до нового сообщения.
+            models.ChatMember.is_hidden.isnot(True),
+        )
+        .order_by(
+            # Сначала закреплённые; между собой — по времени закрепления,
+            # затем обычные чаты по последнему сообщению.
+            case((models.ChatMember.is_pinned.is_(True), 1), else_=0).desc(),
+            models.ChatMember.pinned_at.desc(),
+            func.coalesce(last_msg.created_at, models.Chat.created_at).desc(),
+        )
         .all()
     )
     # У групп и каналов число строк в chat_members — это участники/подписчики.
@@ -250,7 +262,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
     private_ids = [chat.id for chat, *_ in rows if chat.type == "private"]
     peers = _private_peers(db, private_ids, user.id)
 
-    for chat, last_text, last_media, last_at, last_deleted in rows:
+    for chat, last_text, last_media, last_at, last_deleted, is_pinned, pinned_at in rows:
         title = chat.name
         peer_id = None
         peer_username = None
@@ -293,6 +305,8 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
                 members_count=(member_counts.get(chat.id) if chat.type in ("group", "channel") else None),
                 owner_id=chat.owner_id,
                 is_subscribed=(chat.type == "channel"),
+                is_pinned=bool(is_pinned),
+                pinned_at=pinned_at,
             )
         )
 
@@ -334,6 +348,73 @@ def _message_preview(text: str | None, media_url: str | None, is_deleted: bool =
     if media_url:
         return "📷 Изображение"
     return None
+
+
+def _require_member_row(db: Session, user: models.User, chat_id: int) -> models.ChatMember:
+    """Строка членства текущего пользователя. По ней хранятся закрепление и скрытие."""
+    if is_favorites(chat_id):
+        raise HTTPException(status_code=400, detail="«Избранное» нельзя закрепить или удалить")
+    member = (
+        db.query(models.ChatMember)
+        .filter(
+            models.ChatMember.chat_id == chat_id,
+            models.ChatMember.user_id == user.id,
+        )
+        .first()
+    )
+    if member is None:
+        raise HTTPException(status_code=404, detail="Чат не найден")
+    return member
+
+
+def set_chat_pinned(
+    db: Session,
+    user: models.User,
+    chat_id: int,
+    pinned: bool,
+) -> schemas.ChatPinResponse:
+    """Закрепляет или открепляет чат только у текущего пользователя."""
+    member = _require_member_row(db, user, chat_id)
+    member.is_pinned = bool(pinned)
+    member.pinned_at = datetime.utcnow() if pinned else None
+    if pinned:
+        # Закреплённый чат не может оставаться удалённым из списка.
+        member.is_hidden = False
+        member.hidden_at = None
+    db.commit()
+    db.refresh(member)
+    return schemas.ChatPinResponse(
+        chat_id=chat_id,
+        is_pinned=bool(member.is_pinned),
+        pinned_at=member.pinned_at,
+    )
+
+
+def hide_chat(db: Session, user: models.User, chat_id: int) -> None:
+    """Убирает чат из списка текущего пользователя.
+
+    История и сама группа/переписка не удаляются: новое сообщение снова
+    покажет чат. Для полного выхода из группы есть отдельный эндпоинт.
+    """
+    member = _require_member_row(db, user, chat_id)
+    member.is_hidden = True
+    member.hidden_at = datetime.utcnow()
+    member.is_pinned = False
+    member.pinned_at = None
+    db.commit()
+
+
+def unhide_chat_members(db: Session, chat_id: int) -> None:
+    """Новое сообщение возвращает чат в список тем, кто его удалил."""
+    if is_favorites(chat_id):
+        return
+    db.query(models.ChatMember).filter(models.ChatMember.chat_id == chat_id).update(
+        {
+            models.ChatMember.is_hidden: False,
+            models.ChatMember.hidden_at: None,
+        },
+        synchronize_session=False,
+    )
 
 
 def create_or_get_chat(db: Session, user: models.User, username: str) -> schemas.ChatResponse:
@@ -881,6 +962,11 @@ def _message_receipt_state(
 def message_media_urls(msg: models.Message) -> list[str]:
     """Все картинки сообщения: JSON-массив или одиночный media_url у старых записей."""
     raw = getattr(msg, "media_urls", None)
+    # В событиях по готовому ответу API сюда приходит уже разобранный список.
+    if isinstance(raw, list):
+        urls = [url for url in raw if isinstance(url, str) and url]
+        if urls:
+            return urls
     if raw:
         try:
             parsed = json.loads(raw)
@@ -930,6 +1016,7 @@ def serialize_message(
         edited_at=msg.edited_at,
         forwarded_from_nickname=None if deleted else msg.forwarded_from_nickname,
         is_deleted=deleted,
+        is_pinned=bool(msg.is_pinned) and not deleted,
         status=status,
         read_by_count=0 if deleted else read_by_count,
         views_count=views_count,
@@ -1174,6 +1261,110 @@ def list_messages(
     return results
 
 
+def get_pinned_message(
+    db: Session,
+    user: models.User,
+    chat_id: int,
+) -> schemas.PinnedMessageResponse:
+    """Закреплённое сообщение чата: одновременно закреплено не больше одного."""
+    if not can_access_chat(db, user, chat_id):
+        raise HTTPException(status_code=403, detail="Нет доступа к этому чату")
+
+    query = db.query(models.Message).filter(
+        models.Message.is_pinned.is_(True),
+        models.Message.is_deleted.isnot(True),
+    )
+    if is_favorites(chat_id):
+        query = query.filter(
+            models.Message.chat_id.is_(None),
+            models.Message.sender_id == user.id,
+        )
+    else:
+        query = query.filter(models.Message.chat_id == chat_id)
+
+    msg = query.order_by(models.Message.pinned_at.desc(), models.Message.id.desc()).first()
+    if msg is None:
+        return schemas.PinnedMessageResponse()
+    return schemas.PinnedMessageResponse(
+        message=_serialize_for_user(db, user, msg, view_chat_id=chat_id),
+    )
+
+
+def _require_pin_access(
+    db: Session,
+    user: models.User,
+    msg: models.Message,
+) -> int:
+    """Проверяет право закреплять сообщение и возвращает клиентский id чата."""
+    if msg.is_deleted:
+        raise HTTPException(status_code=400, detail="Удалённое сообщение нельзя закрепить")
+
+    chat_id = FAVORITES_CHAT_ID if msg.chat_id is None else msg.chat_id
+    if is_favorites(chat_id):
+        if msg.sender_id != user.id:
+            raise HTTPException(status_code=403, detail="Нет доступа к сообщению")
+        return chat_id
+
+    if not can_access_chat(db, user, chat_id):
+        raise HTTPException(status_code=403, detail="Нет доступа к этому чату")
+
+    chat = _get_chat(db, chat_id)
+    if chat.type == "channel":
+        if chat.owner_id != user.id:
+            raise HTTPException(
+                status_code=403,
+                detail="Закреплять посты в канале может только владелец",
+            )
+    return chat_id
+
+
+def set_message_pinned(
+    db: Session,
+    user: models.User,
+    message_id: int,
+    pinned: bool,
+) -> schemas.MessageResponse:
+    """Закрепляет сообщение или снимает закрепление.
+
+    В чате одновременно закреплено не больше одного сообщения: новое
+    закрепление автоматически снимает предыдущее.
+    """
+    msg = _get_message(db, message_id)
+    chat_id = _require_pin_access(db, user, msg)
+
+    if pinned:
+        current = db.query(models.Message).filter(
+            models.Message.is_pinned.is_(True),
+            models.Message.id != msg.id,
+        )
+        if is_favorites(chat_id):
+            current = current.filter(
+                models.Message.chat_id.is_(None),
+                models.Message.sender_id == user.id,
+            )
+        else:
+            current = current.filter(models.Message.chat_id == msg.chat_id)
+        current.update(
+            {
+                models.Message.is_pinned: False,
+                models.Message.pinned_at: None,
+                models.Message.pinned_by_id: None,
+            },
+            synchronize_session=False,
+        )
+        msg.is_pinned = True
+        msg.pinned_at = datetime.utcnow()
+        msg.pinned_by_id = user.id
+    else:
+        msg.is_pinned = False
+        msg.pinned_at = None
+        msg.pinned_by_id = None
+
+    db.commit()
+    db.refresh(msg)
+    return _serialize_for_user(db, user, msg, view_chat_id=chat_id)
+
+
 def _reply_snapshot(
     db: Session,
     user: models.User,
@@ -1258,6 +1449,8 @@ def _insert_message(
             {models.Chat.last_message_id: msg.id},
             synchronize_session=False,
         )
+        # Новое сообщение возвращает чат в список тем, кто его удалил.
+        unhide_chat_members(db, chat_id)
     db.commit()
     db.refresh(msg)
     return msg
@@ -1487,6 +1680,10 @@ def delete_messages(db: Session, user: models.User, message_ids: list[int]) -> l
         msg.text = None
         msg.media_url = None
         msg.media_urls = None
+        # Удалённое сообщение больше не может висеть в закреплённых.
+        msg.is_pinned = False
+        msg.pinned_at = None
+        msg.pinned_by_id = None
         db.query(models.MessageReaction).filter(models.MessageReaction.message_id == msg.id).delete(
             synchronize_session=False
         )
@@ -1576,6 +1773,8 @@ def forward_messages(
 
     try:
         db.flush()
+        for target in targets:
+            unhide_chat_members(db, target)
         channel_messages = [(msg, target) for msg, target in created if target_titles[target] is not None]
         if channel_messages:
             # Автор тоже входит в число просмотревших свои посты.

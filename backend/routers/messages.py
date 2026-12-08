@@ -153,6 +153,39 @@ def get_message_reactions(
     return services.get_message_reactions(db, current_user, message_id)
 
 
+@router.post("/{message_id}/pin", response_model=schemas.MessageResponse)
+def pin_message(
+    message_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Закрепить сообщение в чате. Новое закрепление снимает предыдущее."""
+    result = services.set_message_pinned(db, current_user, message_id, True)
+    background_tasks.add_task(
+        events.publish,
+        _action_recipients(db, current_user, result.chat_id),
+        events.build_pin_event("message_pinned", result, result.chat_id),
+    )
+    return result
+
+
+@router.delete("/{message_id}/pin", response_model=schemas.MessageResponse)
+def unpin_message(
+    message_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    result = services.set_message_pinned(db, current_user, message_id, False)
+    background_tasks.add_task(
+        events.publish,
+        _action_recipients(db, current_user, result.chat_id),
+        events.build_pin_event("message_unpinned", result, result.chat_id),
+    )
+    return result
+
+
 @router.post("/upload", response_model=schemas.MessageResponse)
 async def upload_image(
     background_tasks: BackgroundTasks,

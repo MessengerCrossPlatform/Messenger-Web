@@ -1,0 +1,111 @@
+/* Список чатов: отметка закрепления и контекстное меню действий. */
+
+.chat-pin-mark {
+    display: inline-block;
+    margin-right: 4px;
+    font-size: 11px;
+    line-height: 1;
+    vertical-align: 1px;
+}
+
+/* Кнопка «⋯» появляется при наведении на строку чата */
+.chat-item-menu-btn {
+    display: none;
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 17px;
+    line-height: 1;
+}
+
+.chat-item:hover .chat-item-menu-btn,
+.chat-item-menu-btn:focus-visible {
+    display: inline-flex;
+}
+
+.chat-item-menu-btn:hover {
+    background: var(--bg-active);
+    color: var(--text);
+}
+
+/* В свёрнутой панели остаются только аватарки */
+.chat-sidebar.icons .chat-item-menu-btn {
+    display: none !important;
+}
+
+.chat-menu {
+    position: fixed;
+    z-index: 1200;
+    min-width: 210px;
+    padding: 6px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 14px 40px var(--shadow);
+}
+
+.chat-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    text-align: left;
+}
+
+.chat-menu-item:hover {
+    background: var(--bg-hover);
+}
+
+.chat-menu-item:active {
+    background: var(--bg-control-strong);
+}
+
+.chat-menu-item.danger {
+    color: var(--danger-soft);
+}
+
+.chat-menu-icon {
+    width: 19px;
+    flex-shrink: 0;
+    text-align: center;
+}
+
+.chat-menu-item.danger .chat-menu-icon {
+    color: var(--danger-soft);
+}
+
+/* ---------- Мобильный список: кнопка «⋯» видна всегда ---------- */
+
+.m-chat-menu-btn {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 20px;
+    line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.m-chat-menu-btn:active {
+    background: var(--bg-active);
+    color: var(--text);
+}

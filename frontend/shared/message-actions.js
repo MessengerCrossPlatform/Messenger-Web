@@ -28,6 +28,7 @@ export const MessageActions = {
     chatType: "private",
     isChannel: false,
     isSubscribed: false,
+    isOwner: false,
 
     menu: null,
     picker: null,
@@ -68,6 +69,15 @@ export const MessageActions = {
         this.bindSelectionPanel();
         this.bindComposerBanner();
         this.bindKeyboard();
+
+        // Закрепление приходит и от сокета, и от локального действия —
+        // в обоих случаях обновляем строку и снимаем значок с прошлой.
+        document.addEventListener("messenger:message-pinned", (event) => {
+            this.onMessagePinned({ ...(event.detail || {}), type: "message_pinned" });
+        });
+        document.addEventListener("messenger:message-unpinned", (event) => {
+            this.onMessagePinned({ ...(event.detail || {}), type: "message_unpinned" });
+        });
     },
 
     box() {
@@ -103,6 +113,16 @@ export const MessageActions = {
         return this.isGroupChat();
     },
 
+    // Закреплять сообщения может любой участник чата; в канале — только
+    // владелец, потому что остальные там ничего не публикуют.
+    canPinMessage(msg) {
+        if (!msg || msg.is_deleted) return false;
+        const chatId = this.getChatId();
+        if (chatId === null || chatId === undefined) return false;
+        if (this.isChannel) return this.isOwner;
+        return true;
+    },
+
     messageOptions() {
         return {
             classes: this.classes,
@@ -123,12 +143,13 @@ export const MessageActions = {
     },
 
     // Контекст открытого чата: личные/группы/каналы и подписка на канал.
-    setChatContext(chatType, subscribed = false) {
+    setChatContext(chatType, subscribed = false, isOwner = false) {
         const prevCanReact = this.canReact();
         const prevCanInspect = this.canInspectReactions();
         this.chatType = chatType || "private";
         this.isChannel = this.chatType === "channel";
         this.isSubscribed = Boolean(subscribed);
+        this.isOwner = Boolean(isOwner);
         if (this.isChannel && this.reply) this.clearReply();
         this.closeReactionPicker();
         if (
@@ -405,6 +426,13 @@ export const MessageActions = {
             }
             items.push({ action: "delete", label: "Удалить", icon: "🗑", danger: true });
         }
+        if (this.canPinMessage(msg)) {
+            items.push({
+                action: msg.is_pinned ? "unpin" : "pin",
+                label: msg.is_pinned ? "Открепить" : "Закрепить",
+                icon: "📌"
+            });
+        }
         items.push({ action: "select", label: "Выделить", icon: "☑" });
         return items;
     },
@@ -429,6 +457,51 @@ export const MessageActions = {
         else if (action === "readers") this.openReadersDialog(msg);
         else if (action === "edit") this.beginEdit(msg);
         else if (action === "delete") this.confirmAndDelete([msg]);
+        else if (action === "pin") this.setPinned(msg, true);
+        else if (action === "unpin") this.setPinned(msg, false);
+    },
+
+    // Закрепление сообщения. Сервер пришлёт событие всем участникам; локальное
+    // событие нужно, чтобы полоса обновилась и при отсутствии сокета.
+    async setPinned(msg, pinned) {
+        if (!this.canPinMessage(msg)) return;
+        try {
+            const updated = pinned
+                ? await API.pinMessage(msg.id)
+                : await API.unpinMessage(msg.id);
+            UI.toast(pinned ? "Сообщение закреплено" : "Сообщение откреплено");
+            const type = pinned ? "message_pinned" : "message_unpinned";
+            // В чате закреплено не больше одного сообщения: снимаем значок
+            // с предыдущего, не дожидаясь события из сокета.
+            this.clearOtherPinnedMarks(msg.id);
+            document.dispatchEvent(new CustomEvent(`messenger:${type.replace("_", "-")}`, {
+                detail: { ...updated, type }
+            }));
+        } catch (err) {
+            UI.toast(err.message);
+        }
+    },
+
+    clearOtherPinnedMarks(keepId = null) {
+        const box = this.box();
+        if (!box) return;
+        for (const row of box.querySelectorAll("[data-msg-id]")) {
+            if (!row.__message?.is_pinned) continue;
+            if (keepId !== null && Number(row.dataset.msgId) === Number(keepId)) continue;
+            row.__message.is_pinned = false;
+            row.replaceWith(renderMessage(row.__message, this.messageOptions()));
+        }
+    },
+
+    onMessagePinned(detail) {
+        if (!detail || Number(detail.chat_id) !== this.getChatId()) return;
+        const box = this.box();
+        if (detail.type === "message_unpinned") {
+            if (box) updateMessageRow(box, detail, this.messageOptions());
+            return;
+        }
+        this.clearOtherPinnedMarks(detail.id);
+        if (box) updateMessageRow(box, detail, this.messageOptions());
     },
 
     async toggleReaction(msg, emoji) {

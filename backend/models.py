@@ -74,6 +74,12 @@ class ChatMember(Base):
     # Статус своего сообщения отправитель считает по этим отметкам остальных.
     last_delivered_message_id = Column(Integer, nullable=True)
     last_read_message_id = Column(Integer, nullable=True)
+    # Закрепление чата и скрытие из списка — личные настройки участника,
+    # поэтому живут в строке членства, а не в самой таблице chats.
+    is_pinned = Column(Boolean, nullable=False, default=False)
+    pinned_at = Column(DateTime, nullable=True)
+    is_hidden = Column(Boolean, nullable=False, default=False)
+    hidden_at = Column(DateTime, nullable=True)
 
 
 class Message(Base):
@@ -98,6 +104,10 @@ class Message(Base):
     # Немедленный отправитель оригинала при пересылке (не первый автор).
     forwarded_from_nickname = Column(String(30), nullable=True)
     is_deleted = Column(Boolean, default=False)
+    # Закреплённое сообщение чата: одновременно закреплено не больше одного.
+    is_pinned = Column(Boolean, nullable=False, default=False)
+    pinned_at = Column(DateTime, nullable=True)
+    pinned_by_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
 class MessageView(Base):

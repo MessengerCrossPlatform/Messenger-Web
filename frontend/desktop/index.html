@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="/desktop/css/contacts.css">
     <link rel="stylesheet" href="/desktop/css/groups.css">
     <link rel="stylesheet" href="/shared/message-actions.css">
+    <link rel="stylesheet" href="/shared/chat-list.css">
+    <link rel="stylesheet" href="/shared/pinned-message.css">
     <link rel="stylesheet" href="/shared/attachments.css">
     <link rel="stylesheet" href="/shared/settings.css">
     <link rel="stylesheet" href="/shared/designs.css">
@@ -83,6 +85,16 @@
                         <button type="button" data-selection-action="cancel"
                                 class="ghost">Отмена</button>
                     </div>
+                </div>
+                <div id="pinned-bar" class="pinned-bar hidden" role="button"
+                     tabindex="0" aria-label="Закреплённое сообщение">
+                    <span class="pinned-bar-icon" aria-hidden="true">📌</span>
+                    <div class="pinned-bar-body">
+                        <div class="pinned-bar-label">Закреплённое сообщение</div>
+                        <div id="pinned-bar-text" class="pinned-bar-text"></div>
+                    </div>
+                    <button type="button" id="pinned-bar-unpin" class="pinned-bar-unpin"
+                            title="Открепить" aria-label="Открепить сообщение">×</button>
                 </div>
                 <div id="messages" class="messages"></div>
                 <div id="channel-subscribe-bar" class="channel-subscribe-bar hidden">

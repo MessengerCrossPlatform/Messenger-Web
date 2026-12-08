@@ -123,6 +123,19 @@ export const Realtime = {
             }));
             return;
         }
+        // Закрепление сообщения: полоса над лентой обновляется без перезагрузки
+        if (data.type === "message_pinned") {
+            document.dispatchEvent(new CustomEvent("messenger:message-pinned", {
+                detail: data
+            }));
+            return;
+        }
+        if (data.type === "message_unpinned") {
+            document.dispatchEvent(new CustomEvent("messenger:message-unpinned", {
+                detail: data
+            }));
+            return;
+        }
         if (data.type && data.type !== "message") return;
 
         if (typeof data.id === "number") {

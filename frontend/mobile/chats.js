@@ -1,6 +1,7 @@
 // Мобильная версия: список чатов на весь экран, тап — переход на отдельную страницу чата.
 
 import { API } from "../shared/api.js";
+import { ChatListActions } from "../shared/chat-list-actions.js";
 import { Receipts } from "../shared/messages.js";
 import { Preferences } from "../shared/preferences.js";
 import { Presence } from "../shared/presence.js";
@@ -47,6 +48,8 @@ export const MobileChats = {
         UserSearch.init((chat) => {
             window.location.href = Session.chatUrl(chat.id);
         });
+        // Долгое нажатие и кнопка «⋯» в строке: закрепить или удалить чат.
+        ChatListActions.init(() => this.loadChats());
 
         // Список сам обновляется, когда в любом чате появляется сообщение.
         // Входящее сообщение здесь получено, хотя чат и не открыт, — отмечаем
@@ -99,7 +102,14 @@ export const MobileChats = {
                 Presence.attach(avatar, chat.peer_id);
 
                 const body = UI.el("div", "m-chat-body");
-                body.appendChild(UI.el("div", "m-chat-title", chat.title));
+                const titleNode = UI.el("div", "m-chat-title");
+                if (chat.is_pinned) {
+                    const pin = UI.el("span", "chat-pin-mark", "📌");
+                    pin.title = "Закреплённый чат";
+                    titleNode.appendChild(pin);
+                }
+                titleNode.appendChild(document.createTextNode(chat.title));
+                body.appendChild(titleNode);
                 body.appendChild(UI.el("div", "m-chat-preview", chat.last_message || "Нет сообщений"));
                 item.append(avatar, body);
 
@@ -117,6 +127,21 @@ export const MobileChats = {
                     item.appendChild(badge);
                 }
                 item.onclick = () => { window.location.href = Session.chatUrl(chat.id); };
+
+                // Кнопка «⋯» всегда видна: на телефоне наводить курсор нечем.
+                if (!chat.is_favorites) {
+                    const menuBtn = UI.el("button", "m-chat-menu-btn", "⋯");
+                    menuBtn.type = "button";
+                    menuBtn.title = "Действия с чатом";
+                    menuBtn.setAttribute("aria-label", `Действия с чатом «${chat.title}»`);
+                    menuBtn.onclick = (event) => {
+                        event.stopPropagation();
+                        const rect = menuBtn.getBoundingClientRect();
+                        ChatListActions.open(rect.left, rect.bottom + 4, chat);
+                    };
+                    item.appendChild(menuBtn);
+                    ChatListActions.attach(item, chat);
+                }
                 list.appendChild(item);
             }
         } catch (err) {

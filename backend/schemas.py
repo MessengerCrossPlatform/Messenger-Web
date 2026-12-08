@@ -123,10 +123,22 @@ class ChatResponse(BaseModel):
     # Для канала: подписан ли на него текущий пользователь. В общем списке
     # чатов всегда True, в каталоге каналов может быть False.
     is_subscribed: bool = False
+    # Закреплён ли чат у текущего пользователя. Закреплённые идут первыми.
+    is_pinned: bool = False
+    # Когда чат закрепили: этим временем сортируются закреплённые.
+    pinned_at: UtcDatetime | None = None
 
 
 class ChatListResponse(BaseModel):
     chats: list[ChatResponse]
+
+
+class ChatPinResponse(BaseModel):
+    """Результат закрепления чата: сама настройка хранится у участника."""
+
+    chat_id: int
+    is_pinned: bool
+    pinned_at: UtcDatetime | None = None
 
 
 class ChannelListResponse(BaseModel):
@@ -160,6 +172,8 @@ class MessageResponse(BaseModel):
     forwarded_from_nickname: str | None = None
     # Удалённое сообщение: клиент рисует заглушку вместо текста и картинки
     is_deleted: bool = False
+    # Закреплено ли сообщение в чате (одновременно — не больше одного).
+    is_pinned: bool = False
     # sent | delivered | read. Показывается только у своих сообщений
     status: str = "sent"
     # Сколько активных получателей прочли сообщение (для своего сообщения в чате).
@@ -220,6 +234,12 @@ class MessageReadersResponse(BaseModel):
 class MessageViewResponse(BaseModel):
     message_id: int
     views_count: int
+
+
+class PinnedMessageResponse(BaseModel):
+    """Закреплённое сообщение чата или None, если ничего не закреплено."""
+
+    message: MessageResponse | None = None
 
 
 class MessageBatchDelete(BaseModel):

@@ -24,6 +24,7 @@ import {
     updateMessageViews
 } from "../shared/messages.js";
 import { MessageActions } from "../shared/message-actions.js";
+import { PinnedMessage } from "../shared/pinned-message.js";
 
 export const MobileChat = {
     chatId: null,
@@ -66,6 +67,9 @@ export const MobileChat = {
         ComposerAttachments.init({
             isEditing: () => MessageActions.isEditing(),
             onEditImage: (file) => MessageActions.setEditImage(file)
+        });
+        PinnedMessage.init({
+            onJump: (messageId) => MessageActions.jumpToMessage(messageId)
         });
 
         document.getElementById("back-btn").onclick = () => window.location.href = PATHS.MOBILE_CHATS;
@@ -319,7 +323,8 @@ export const MobileChat = {
         } else {
             ChannelBar.hide();
         }
-        MessageActions.setChatContext(this.chatType, this.chatSubscribed);
+        MessageActions.setChatContext(this.chatType, this.chatSubscribed, isOwner);
+        PinnedMessage.setCanUnpin(!isChannel || isOwner);
     },
 
     setChatAvatar(title, avatarUrl, peerId = null) {
@@ -523,6 +528,11 @@ export const MobileChat = {
         this.statusReceipts = null;
         await loadMessageHistory(box, this.chatId, this.messageOptions());
         this.applyCachedStatuses();
+        // Полоса закреплённого сообщения: одна на чат, грузим вместе с лентой.
+        const isChannel = this.chatType === "channel";
+        await PinnedMessage.load(this.chatId, {
+            canUnpin: !isChannel || this.chatOwnerId === Session.userId()
+        });
         // Открыли чат — всё входящее в ленте получено и (в видимой вкладке) прочитано.
         // В канале отметок о прочтении нет: там считаются просмотры постов.
         if (this.chatType !== "channel") {

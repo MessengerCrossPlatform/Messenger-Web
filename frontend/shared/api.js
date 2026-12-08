@@ -132,6 +132,33 @@ export const API = {
         return this.request(`/api/chats/${chatId}/subscribe`, { method: "DELETE" });
     },
 
+    // Закрепление чата — личная настройка: порядок в списке меняется только
+    // у текущего пользователя.
+    pinChat(chatId) {
+        return this.request(`/api/chats/${chatId}/pin`, { method: "POST" });
+    },
+
+    unpinChat(chatId) {
+        return this.request(`/api/chats/${chatId}/pin`, { method: "DELETE" });
+    },
+
+    // Убирает чат из списка; новое сообщение вернёт его обратно.
+    deleteChat(chatId) {
+        return this.request(`/api/chats/${chatId}`, { method: "DELETE" });
+    },
+
+    getPinnedMessage(chatId) {
+        return this.request(`/api/chats/${chatId}/pinned`);
+    },
+
+    pinMessage(messageId) {
+        return this.request(`/api/messages/${messageId}/pin`, { method: "POST" });
+    },
+
+    unpinMessage(messageId) {
+        return this.request(`/api/messages/${messageId}/pin`, { method: "DELETE" });
+    },
+
     // Уникальный просмотр поста канала: повторный вызов счётчик не меняет
     viewMessage(messageId) {
         return this.request(`/api/messages/${messageId}/view`, { method: "POST" });

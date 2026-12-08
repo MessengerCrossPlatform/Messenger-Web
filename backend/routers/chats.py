@@ -294,6 +294,69 @@ async def update_group_chat(
     return chat
 
 
+@router.get("/{chat_id}/pinned", response_model=schemas.PinnedMessageResponse)
+def get_pinned_message(
+    chat_id: int,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Закреплённое сообщение чата (одновременно закреплено не больше одного)."""
+    return services.get_pinned_message(db, current_user, chat_id)
+
+
+@router.post("/{chat_id}/pin", response_model=schemas.ChatPinResponse)
+def pin_chat(
+    chat_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Закрепить чат у текущего пользователя: он поднимется в начало списка."""
+    result = services.set_chat_pinned(db, current_user, chat_id, True)
+    background_tasks.add_task(
+        events.publish,
+        [current_user.id],
+        events.build_chat_event(chat_id),
+    )
+    return result
+
+
+@router.delete("/{chat_id}/pin", response_model=schemas.ChatPinResponse)
+def unpin_chat(
+    chat_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    result = services.set_chat_pinned(db, current_user, chat_id, False)
+    background_tasks.add_task(
+        events.publish,
+        [current_user.id],
+        events.build_chat_event(chat_id),
+    )
+    return result
+
+
+@router.delete("/{chat_id}", status_code=204)
+def delete_chat(
+    chat_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Убрать чат из списка текущего пользователя.
+
+    Сообщения и группа остаются: новое сообщение вернёт чат в список.
+    """
+    services.hide_chat(db, current_user, chat_id)
+    background_tasks.add_task(
+        events.publish,
+        [current_user.id],
+        events.build_chat_event(chat_id),
+    )
+    return Response(status_code=204)
+
+
 @router.post("/{chat_id}/delivered", response_model=schemas.ReceiptResponse)
 def mark_delivered(
     chat_id: int,
