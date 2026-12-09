@@ -141,10 +141,7 @@ def test_pin_unpin_and_delete_chat(client):
     assert chat_row(client, alice, first_chat)["is_pinned"] is False
 
     # «Избранное» удалять нельзя, а несуществующий чат — 404.
-    assert (
-        client.delete("/api/chats/-1", headers=auth(alice["access_token"])).status_code
-        == 400
-    )
+    assert client.delete("/api/chats/-1", headers=auth(alice["access_token"])).status_code == 400
     assert (
         client.delete(f"/api/chats/{first_chat + second_chat + 1000}", headers=auth(alice["access_token"])).status_code
         == 404
@@ -332,7 +329,4 @@ def test_pin_message_in_favorites(client):
     assert pinned.json()["message"]["id"] == note["id"]
     assert pinned.json()["message"]["chat_id"] == -1
 
-    assert (
-        client.delete("/api/chats/-1/pin", headers=auth(alice["access_token"])).status_code
-        == 400
-    )
+    assert client.delete("/api/chats/-1/pin", headers=auth(alice["access_token"])).status_code == 400
