@@ -376,6 +376,29 @@
     border-color: var(--border-hover);
 }
 
+.settings-btn-danger {
+    width: 100%;
+    padding: 10px 16px;
+    background: var(--danger-strong);
+    color: #fff;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.settings-btn-danger:hover {
+    background: var(--danger-hover);
+}
+
+.settings-btn-danger:active {
+    background: var(--danger-active);
+}
+
+.settings-btn-danger:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
 /* ---------- Настройки чатов ---------- */
 
 .settings-card {

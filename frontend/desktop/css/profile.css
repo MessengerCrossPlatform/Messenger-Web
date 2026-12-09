@@ -192,29 +192,3 @@
     cursor: default;
 }
 
-/* ============================
-   Удаление аккаунта в профиле
-   ============================ */
-.btn-danger {
-    width: 100%;
-    margin-top: 22px;
-    padding: 10px 16px;
-    background: var(--danger-strong);
-    color: #fff;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.btn-danger:hover {
-    background: var(--danger-hover);
-}
-
-.btn-danger:active {
-    background: var(--danger-active);
-}
-
-.btn-danger:disabled {
-    opacity: 0.6;
-    cursor: default;
-}

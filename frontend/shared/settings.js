@@ -1,7 +1,8 @@
-// Экран настроек: профиль, дизайн, тема/обои чата и масштаб интерфейса.
+// Экран настроек: профиль, дизайн, тема/обои чата, масштаб и аккаунт.
 // Модуль сам создаёт разметку, поэтому одинаково работает на десктопе и
 // мобильных страницах — достаточно вызвать Settings.init().
 
+import { AccountDeletion } from "./account-deletion.js";
 import { API } from "./api.js";
 import { CONFIG } from "./config.js";
 import { Design } from "./designs.js";
@@ -130,6 +131,15 @@ const TEMPLATE = `
                             <rect x="8" y="8" width="8" height="8" rx="1"></rect>
                         </svg>
                         <span>Масштаб</span>
+                    </button>
+                    <button type="button" class="settings-nav-item"
+                            data-settings-tab="account" role="tab"
+                            aria-selected="false" aria-controls="settings-panel-account">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 3 4.5 6v6c0 4.2 3.2 7.5 7.5 9 4.3-1.5 7.5-4.8 7.5-9V6L12 3z"></path>
+                            <path d="M9.5 12h5"></path>
+                        </svg>
+                        <span>Аккаунт</span>
                     </button>
                 </nav>
 
@@ -289,6 +299,28 @@ const TEMPLATE = `
                             </button>
                         </div>
                     </section>
+
+                    <section id="settings-panel-account" class="settings-panel hidden"
+                             data-settings-panel="account" role="tabpanel"
+                             aria-labelledby="settings-tab-account">
+                        <h3 class="settings-panel-title">Аккаунт</h3>
+
+                        <div class="settings-card">
+                            <div class="settings-card-head">
+                                <div>
+                                    <div class="settings-card-title">Удаление аккаунта</div>
+                                    <p class="settings-card-hint">
+                                        Аккаунт и вся переписка будут удалены безвозвратно.
+                                        Восстановить их после подтверждения не получится.
+                                    </p>
+                                </div>
+                            </div>
+                            <button type="button" id="settings-delete-account"
+                                    class="settings-btn-danger">
+                                Удалить аккаунт
+                            </button>
+                        </div>
+                    </section>
                 </div>
             </div>
         </section>
@@ -308,6 +340,8 @@ export const Settings = {
         this.scaleInput = document.getElementById("settings-scale");
         this.scaleValue = document.getElementById("settings-scale-value");
         this.me = null;
+
+        AccountDeletion.init({ buttonId: "settings-delete-account" });
 
         this.modal.querySelectorAll("[data-settings-close]").forEach((node) => {
             node.addEventListener("click", () => this.close());
