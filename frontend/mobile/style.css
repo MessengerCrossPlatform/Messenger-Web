@@ -448,27 +448,6 @@
     color: var(--text-strong);
 }
 
-.m-danger-btn {
-    width: 100%;
-    margin-top: 22px;
-    background: var(--danger-strong);
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.m-danger-btn:hover {
-    background: var(--danger-hover);
-}
-
-.m-danger-btn:active {
-    background: var(--danger-active);
-}
-
-.m-danger-btn:disabled {
-    opacity: 0.6;
-    cursor: default;
-}
-
 /* ============================
    Боковое меню: гамбургер и выдвижная панель
    ============================ */
