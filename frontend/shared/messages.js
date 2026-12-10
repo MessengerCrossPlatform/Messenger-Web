@@ -5,6 +5,7 @@ import { CONFIG } from "./config.js";
 import { openImageLightbox } from "./lightbox.js";
 import { Session } from "./session.js";
 import { UI } from "./ui.js";
+import { createVoicePlayer, stopAllVoicePlayback, stopVoiceIn } from "./voice-player.js";
 
 // Классы отличаются только оформлением, структура DOM у обеих версий одинаковая.
 export const MESSAGE_CLASSES = {
@@ -316,7 +317,12 @@ function quotePreview(msg, options) {
     if (target && target.is_deleted) {
         text = "Сообщение удалено";
     } else if (!text && target) {
-        text = target.text || (messageMediaUrls(target).length ? "📷 Изображение" : "Сообщение");
+        text = target.text
+            || (target.audio_url
+                ? "🎤 Голосовое сообщение"
+                : messageMediaUrls(target).length
+                ? "📷 Изображение"
+                : "Сообщение");
     } else if (!text) {
         text = "Сообщение";
     }
@@ -370,6 +376,7 @@ export function renderMessage(msg, options) {
         "div",
         options.classes.bubble
             + (mediaUrls.length ? " has-image" : "")
+            + (msg.audio_url ? " has-audio" : "")
             + (msg.is_deleted ? " is-deleted" : "")
     );
 
@@ -450,6 +457,11 @@ export function renderMessage(msg, options) {
                 grid.appendChild(cell);
             });
             bubble.appendChild(grid);
+        }
+
+        // Голосовое сообщение: собственный плеер с прогрессом и длительностью
+        if (msg.audio_url) {
+            bubble.appendChild(createVoicePlayer(msg));
         }
 
         // У сообщения только с картинкой текста нет — пустой div не нужен
@@ -563,7 +575,12 @@ function findPendingRow(box, msg) {
 function replySnapshotText(reply) {
     if (!reply) return null;
     if (reply.is_deleted) return "Сообщение удалено";
-    return reply.text || (messageMediaUrls(reply).length ? "📷 Изображение" : "Сообщение");
+    return reply.text
+        || (reply.audio_url
+            ? "🎤 Голосовое сообщение"
+            : messageMediaUrls(reply).length
+            ? "📷 Изображение"
+            : "Сообщение");
 }
 
 // draft: { chatId, text, replyTo } — replyTo это сообщение, на которое отвечаем.
@@ -640,6 +657,7 @@ export function updateMessageRow(box, msg, options) {
             reactions: normalizeIncomingReactions(msg.reactions, row.__message.reactions)
         };
     }
+    stopVoiceIn(row);
     row.replaceWith(renderMessage(nextMsg, options));
     return true;
 }
@@ -673,6 +691,7 @@ export function updateMessageReactions(box, detail, options = null) {
 export function removeMessageRow(box, messageId) {
     const row = box.querySelector(`[data-msg-id="${messageId}"]`);
     if (!row) return false;
+    stopVoiceIn(row);
     row.remove();
     return true;
 }
@@ -757,12 +776,14 @@ export async function loadMessageHistory(box, chatId, options) {
     historyState.set(box, state);
     watchHistoryScroll(box);
 
+    stopAllVoicePlayback();
     box.innerHTML = "";
     box.appendChild(UI.el("div", "loading", "Загрузка…"));
 
     try {
         const items = await API.getMessages(chatId, { limit: HISTORY_PAGE_SIZE });
         if (historyState.get(box) !== state) return items;
+        stopAllVoicePlayback();
         box.innerHTML = "";
         if (!items.length) {
             box.appendChild(UI.el("div", "empty-hint", "Сообщений пока нет"));

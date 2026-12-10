@@ -313,6 +313,29 @@ export const API = {
         return this.uploadImages(chatId, [file], caption, replyToId);
     },
 
+    // Голосовое сообщение: файл записи и длительность в секундах.
+    uploadVoice(chatId, blob, duration, replyToId = null) {
+        const form = new FormData();
+        form.append("chat_id", chatId);
+        const type = String(blob?.type || "");
+        const extension = type.includes("ogg")
+            ? "ogg"
+            : type.includes("mp4")
+            ? "m4a"
+            : "webm";
+        form.append("file", blob, `voice.${extension}`);
+        form.append("duration", String(Math.max(1, Math.round(duration))));
+        if (replyToId) form.append("reply_to_id", replyToId);
+
+        return this.request("/api/messages/voice", {
+            method: "POST",
+            body: form
+        }).then((msg) => {
+            Realtime.markSeen(msg.id);
+            return msg;
+        });
+    },
+
     uploadAvatar(file) {
         const form = new FormData();
         form.append("file", file);

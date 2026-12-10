@@ -162,6 +162,9 @@ class MessageResponse(BaseModel):
     media_url: str | None = None
     # Все картинки сообщения. У старых записей здесь только media_url.
     media_urls: list[str] = []
+    # Голосовое сообщение: относительный путь и длительность в секундах
+    audio_url: str | None = None
+    audio_duration: int | None = None
     created_at: UtcDatetime
     reply_to_id: int | None = None
     # Снимок цитаты на момент ответа

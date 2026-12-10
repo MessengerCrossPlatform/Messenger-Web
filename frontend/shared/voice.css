@@ -1,0 +1,165 @@
+/* Голосовые сообщения: плеер в пузыре и панель записи над полем ввода. */
+
+.voice-message {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 170px;
+    max-width: 280px;
+    padding: 2px 0;
+    color: inherit;
+}
+
+.voice-play {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    background: rgba(127, 127, 127, 0.22);
+    color: inherit;
+    cursor: pointer;
+}
+
+.voice-play:hover {
+    background: rgba(127, 127, 127, 0.34);
+}
+
+.voice-play svg {
+    width: 19px;
+    height: 19px;
+    display: block;
+}
+
+.voice-track {
+    flex: 1 1 auto;
+    min-width: 70px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    position: relative;
+}
+
+.voice-track::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 3px;
+    margin-top: -1.5px;
+    border-radius: 2px;
+    background: rgba(127, 127, 127, 0.28);
+}
+
+.voice-progress {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    height: 3px;
+    margin-top: -1.5px;
+    width: 0;
+    border-radius: 2px;
+    background: var(--accent-soft, var(--accent));
+    pointer-events: none;
+}
+
+.voice-time {
+    flex: 0 0 auto;
+    min-width: 30px;
+    font-size: 11px;
+    text-align: right;
+    opacity: 0.75;
+    font-variant-numeric: tabular-nums;
+}
+
+.voice-message.is-playing .voice-time {
+    opacity: 0.95;
+}
+
+/* Панель «идёт запись» — над полем ввода, как и предпросмотр фото. */
+.voice-recording {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px 14px;
+    background: rgba(229, 72, 77, 0.12);
+    border-top: 1px solid rgba(229, 72, 77, 0.25);
+    font-size: 13px;
+    color: var(--text, inherit);
+}
+
+.voice-recording.hidden {
+    display: none;
+}
+
+.voice-recording-dot {
+    width: 9px;
+    height: 9px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: #e5484d;
+    animation: voice-pulse 1s ease-in-out infinite;
+}
+
+.voice-recording-time {
+    flex: 0 0 auto;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.voice-recording-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.8;
+}
+
+@keyframes voice-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+/* Кнопка микрофона в композере: нейтральная, при записи — красная. */
+.message-form .voice-btn,
+.m-composer .voice-btn {
+    background: transparent;
+    color: var(--text-soft);
+    /* Удержание не должно прокручивать чат или открывать меню «поделиться» */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.message-form .voice-btn:hover,
+.m-composer .voice-btn:hover {
+    background: var(--bg-hover);
+    color: var(--text-strong);
+}
+
+.message-form .voice-btn svg,
+.m-composer .voice-btn svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.message-form .voice-btn.is-recording,
+.m-composer .voice-btn.is-recording {
+    background: #e5484d;
+    color: #fff;
+    animation: voice-pulse 1s ease-in-out infinite;
+}

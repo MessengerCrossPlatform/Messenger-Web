@@ -24,11 +24,17 @@ GROUP_AVATARS_URL_PREFIX = "/uploads/group_avatars"
 # файлы лежат отдельно и не связаны ни с одним сообщением или профилем.
 WALLPAPERS_DIR = os.path.join(UPLOADS_ROOT, "wallpapers")
 WALLPAPERS_URL_PREFIX = "/uploads/wallpapers"
+# Голосовые сообщения: относительный путь хранится в messages.audio_url.
+AUDIO_DIR = os.path.join(UPLOADS_ROOT, "audio")
+AUDIO_URL_PREFIX = "/uploads/audio"
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 МБ
 MAX_AVATAR_SIZE = 5 * 1024 * 1024  # 5 МБ
 MAX_GROUP_AVATAR_SIZE = 5 * 1024 * 1024  # 5 МБ
 MAX_WALLPAPER_SIZE = 10 * 1024 * 1024  # 10 МБ: обои обычно крупнее аватарок
+# 5 минут opus/aac занимают 2–5 МБ; запас нужен для менее удачных кодеков.
+MAX_AUDIO_SIZE = 20 * 1024 * 1024  # 20 МБ
+MAX_AUDIO_DURATION = 5 * 60  # 5 минут, как на клиентах
 
 # content-type от клиента легко подделать, поэтому формат определяем по первым
 # байтам файла, а имя генерируем сами: в filename могло прийти что угодно,
@@ -39,6 +45,18 @@ _SIGNATURES = (
     (b"GIF87a", ".gif"),
     (b"GIF89a", ".gif"),
     (b"BM", ".bmp"),
+)
+
+# Аудиоформаты, которые присылают браузерный MediaRecorder и мобильные
+# клиенты: webm/ogg на Android и в вебе, m4a/aac на iOS.
+_AUDIO_SIGNATURES = (
+    (b"OggS", ".ogg"),
+    (b"\x1a\x45\xdf\xa3", ".webm"),  # EBML: WebM/Matroska
+    (b"ID3", ".mp3"),
+    (b"\xff\xfb", ".mp3"),
+    (b"\xff\xf3", ".mp3"),
+    (b"\xff\xf2", ".mp3"),
+    (b"fLaC", ".flac"),
 )
 
 
@@ -58,12 +76,17 @@ def ensure_wallpapers_dir() -> None:
     os.makedirs(WALLPAPERS_DIR, exist_ok=True)
 
 
+def ensure_audio_dir() -> None:
+    os.makedirs(AUDIO_DIR, exist_ok=True)
+
+
 def ensure_upload_dirs() -> None:
     """Создаёт все папки загрузок до монтирования /uploads в StaticFiles."""
     ensure_images_dir()
     ensure_avatars_dir()
     ensure_group_avatars_dir()
     ensure_wallpapers_dir()
+    ensure_audio_dir()
 
 
 def detect_image_extension(head: bytes) -> str | None:
@@ -74,6 +97,22 @@ def detect_image_extension(head: bytes) -> str | None:
     # WEBP: контейнер RIFF, тип WEBP лежит на смещении 8
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return ".webp"
+    return None
+
+
+def detect_audio_extension(head: bytes) -> str | None:
+    """Возвращает расширение аудиофайла по сигнатуре.
+
+    MP4/M4A определяем по боксу ftyp: у файлов разных рекордеров он стоит
+    на четвёртом байте. WAV — контейнер RIFF с типом WAVE на смещении 8.
+    """
+    for signature, extension in _AUDIO_SIGNATURES:
+        if head.startswith(signature):
+            return extension
+    if head[4:8] == b"ftyp":
+        return ".m4a"
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return ".wav"
     return None
 
 
@@ -113,12 +152,32 @@ def save_wallpaper(data: bytes, extension: str) -> str:
     return f"{WALLPAPERS_URL_PREFIX}/{filename}"
 
 
+def save_audio(data: bytes, extension: str) -> str:
+    """Пишет голосовое сообщение и возвращает URL для audio_url."""
+    ensure_audio_dir()
+    filename = f"{uuid.uuid4().hex}{extension}"
+    with open(os.path.join(AUDIO_DIR, filename), "wb") as file:
+        file.write(data)
+    return f"{AUDIO_URL_PREFIX}/{filename}"
+
+
 def delete_image(media_url: str) -> None:
     """Удаляет файл, если сообщение сохранить не удалось."""
     if not media_url.startswith(IMAGES_URL_PREFIX + "/"):
         return
     # basename отсекает любые попытки выйти за пределы папки
     path = os.path.join(IMAGES_DIR, os.path.basename(media_url))
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def delete_audio(audio_url: str) -> None:
+    """Удаляет файл голосового сообщения, если запись не сохранилась."""
+    if not audio_url.startswith(AUDIO_URL_PREFIX + "/"):
+        return
+    path = os.path.join(AUDIO_DIR, os.path.basename(audio_url))
     try:
         os.remove(path)
     except OSError:

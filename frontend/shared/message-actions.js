@@ -420,8 +420,9 @@ export const MessageActions = {
                     iconClass: "ma-menu-icon-checks"
                 });
             }
-            // Пересланную копию можно удалить, но не изменить
-            if (!msg.forwarded_from_nickname) {
+            // Пересланную копию можно удалить, но не изменить; голосовое
+            // сообщение тоже не редактируем — у него нет текста.
+            if (!msg.forwarded_from_nickname && !msg.audio_url) {
                 items.push({ action: "edit", label: "Редактировать", icon: "✎" });
             }
             items.push({ action: "delete", label: "Удалить", icon: "🗑", danger: true });
@@ -811,6 +812,7 @@ export const MessageActions = {
             && one.sender_id === Session.userId()
             && !one.is_deleted
             && !one.forwarded_from_nickname
+            && !one.audio_url
         );
 
         const states = {
@@ -907,7 +909,12 @@ export const MessageActions = {
         this.reply = msg;
         const preview = msg.is_deleted
             ? "Сообщение удалено"
-            : (msg.text || (messageMediaUrls(msg).length ? "📷 Изображение" : "Сообщение"));
+            : (msg.text
+                || (msg.audio_url
+                    ? "🎤 Голосовое сообщение"
+                    : messageMediaUrls(msg).length
+                    ? "📷 Изображение"
+                    : "Сообщение"));
         this.showBanner(
             "reply",
             "Ответ",
@@ -932,6 +939,7 @@ export const MessageActions = {
             msg.sender_id !== Session.userId()
             || msg.is_deleted
             || msg.forwarded_from_nickname
+            || msg.audio_url
         ) return;
 
         if (this.edit && this.edit.message.id === msg.id) {

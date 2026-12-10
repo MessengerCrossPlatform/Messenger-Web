@@ -94,6 +94,11 @@ class Message(Base):
     media_url = Column(Text, nullable=True)
     # JSON-массив всех картинок. NULL у старых сообщений и текста.
     media_urls = Column(Text, nullable=True)
+    # Голосовое сообщение: относительный путь /uploads/audio/<uuid>.<ext>.
+    # Длительность в секундах храним рядом: плееру она нужна до загрузки
+    # метаданных, а в списке чатов по ней строится подпись.
+    audio_url = Column(Text, nullable=True)
+    audio_duration = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     reply_to_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
     # Снимок цитаты: оригинал может быть удалён, а историю ответа показываем.

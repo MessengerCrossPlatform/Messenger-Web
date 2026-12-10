@@ -10,6 +10,7 @@ import { Presence } from "../shared/presence.js";
 import { Realtime } from "../shared/realtime.js";
 import { Session } from "../shared/session.js";
 import { UI } from "../shared/ui.js";
+import { VoiceRecorder } from "../shared/voice-recorder.js";
 import { WebPush } from "../shared/web-push.js";
 import { GroupInfo } from "../shared/group-info.js";
 import { ChannelBar, ChannelInfo } from "../shared/channels.js";
@@ -97,6 +98,15 @@ export const MobileChat = {
             document.getElementById("image-input").click();
         document.getElementById("image-input").onchange = (e) =>
             this.addImages(e.target);
+        VoiceRecorder.init({
+            canRecord: () =>
+                this.chatId !== null
+                && !MessageActions.isEditing()
+                && ComposerAttachments.files().length === 0
+                && (this.chatType !== "channel"
+                    || this.chatOwnerId === Session.userId()),
+            onRecord: (blob, duration) => this.sendVoice(blob, duration)
+        });
         document.getElementById("chat-contact-banner-add").onclick =
             () => this.addPeerToContacts();
         document.getElementById("chat-contact-banner-close").onclick =
@@ -689,6 +699,36 @@ export const MobileChat = {
         } finally {
             this.photosSending = false;
             ComposerAttachments.setBusy(false);
+        }
+    },
+
+    // Голосовое сообщение: запись уже остановлена, отправляем файл отдельным
+    // сообщением. Цитата ответа сохраняется, как и у обычной отправки.
+    async sendVoice(blob, duration) {
+        const chatId = this.chatId;
+        if (chatId === null || this.voiceSending) return;
+        this.voiceSending = true;
+        try {
+            const msg = await API.uploadVoice(
+                chatId,
+                blob,
+                duration,
+                MessageActions.replyToId()
+            );
+            // Пользователь мог уйти в другой чат, пока шла загрузка.
+            if (this.chatId !== chatId) return;
+            MessageActions.clearReply();
+
+            const box = document.getElementById("messages");
+            const hint = box.querySelector(".empty-hint");
+            if (hint) hint.remove();
+            appendMessage(box, msg, this.messageOptions());
+            this.applyCachedStatuses();
+            UI.scrollToBottom(box);
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            this.voiceSending = false;
         }
     },
 

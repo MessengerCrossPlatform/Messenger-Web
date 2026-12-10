@@ -42,6 +42,26 @@ async def _read_image_upload(file: UploadFile) -> tuple[bytes, str]:
     return data, extension
 
 
+async def _read_audio_upload(file: UploadFile) -> tuple[bytes, str]:
+    """Читает голосовое сообщение и проверяет формат по сигнатуре."""
+    content_type = (file.content_type or "").lower()
+    # Браузерный MediaRecorder может прислать video/webm, хотя внутри только
+    # звук: контейнер WebM общий, поэтому такой тип тоже принимаем.
+    if content_type and not (content_type.startswith("audio/") or content_type in ("video/webm", "application/ogg")):
+        raise HTTPException(status_code=400, detail="Можно отправлять только аудио")
+
+    data = await file.read(media.MAX_AUDIO_SIZE + 1)
+    if len(data) > media.MAX_AUDIO_SIZE:
+        raise HTTPException(status_code=413, detail="Файл больше 20 МБ")
+    if not data:
+        raise HTTPException(status_code=400, detail="Пустой файл")
+
+    extension = media.detect_audio_extension(data[:16])
+    if extension is None:
+        raise HTTPException(status_code=400, detail="Файл не является аудио")
+    return data, extension
+
+
 def _action_recipients(db: Session, user: models.User, chat_id: int) -> list[int]:
     if chat_id == FAVORITES_CHAT_ID:
         return [user.id]
@@ -239,6 +259,68 @@ async def upload_image(
         result.sender_nickname or current_user.nickname,
         result.text,
         result.media_url,
+        result.id,
+    )
+
+    return result
+
+
+@router.post("/voice", response_model=schemas.MessageResponse)
+async def upload_voice(
+    background_tasks: BackgroundTasks,
+    chat_id: int = Form(...),
+    duration: int = Form(...),
+    file: UploadFile | None = File(None),
+    reply_to_id: int | None = Form(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Голосовое сообщение: файл записи и её длительность в секундах.
+
+    Длительность присылает клиент — по ней рисуется плеер без загрузки
+    метаданных. Сервер проверяет верхнюю границу, чтобы нельзя было
+    прислать бесконечную запись в обход интерфейса.
+    """
+    if file is None:
+        raise HTTPException(status_code=400, detail="Выберите голосовое сообщение")
+    if duration <= 0:
+        raise HTTPException(status_code=400, detail="Слишком короткая запись")
+    if duration > media.MAX_AUDIO_DURATION:
+        raise HTTPException(status_code=400, detail="Голосовое сообщение длиннее 5 минут")
+
+    data, extension = await _read_audio_upload(file)
+
+    # Диск и база синхронные: в пуле потоков они не останавливают event loop.
+    def save():
+        audio_url = media.save_audio(data, extension)
+        try:
+            result = services.create_audio_message(
+                db,
+                current_user,
+                chat_id,
+                audio_url,
+                duration,
+                reply_to_id,
+            )
+        except Exception:
+            # Сообщение не сохранилось — файл-сирота на диске не нужен
+            media.delete_audio(audio_url)
+            raise
+        return result, events.recipients_for(db, result, chat_id)
+
+    result, recipients = await run_in_threadpool(save)
+    # Для канала sender_nickname — это название канала, а не имя владельца.
+    event = events.build_event(result, chat_id, result.sender_nickname or current_user.nickname)
+    background_tasks.add_task(events.publish, recipients, event)
+
+    push_recipients = [user_id for user_id in recipients if user_id != current_user.id]
+    background_tasks.add_task(
+        push.notify_new_message,
+        push_recipients,
+        chat_id,
+        result.sender_nickname or current_user.nickname,
+        "🎤 Голосовое сообщение",
+        None,
         result.id,
     )
 

@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/shared/chat-list.css">
     <link rel="stylesheet" href="/shared/pinned-message.css">
     <link rel="stylesheet" href="/shared/attachments.css">
+    <link rel="stylesheet" href="/shared/voice.css">
     <link rel="stylesheet" href="/shared/settings.css">
     <link rel="stylesheet" href="/shared/designs.css">
 </head>
@@ -128,12 +129,27 @@
                     <div id="composer-attachments-list"
                          class="composer-attachments-list"></div>
                 </div>
+                <div id="voice-recording" class="voice-recording hidden" role="status" aria-live="polite">
+                    <span class="voice-recording-dot"></span>
+                    <span id="voice-recording-time" class="voice-recording-time">0:00</span>
+                    <span id="voice-recording-label" class="voice-recording-label">Идёт запись</span>
+                </div>
                 <form id="message-form" class="message-form">
                 <button type="button" id="attach-btn" class="attach-btn"
                         title="Прикрепить изображение"
                         aria-label="Прикрепить изображение">📎</button>
                 <input type="file" id="image-input" accept="image/*" multiple hidden>
                 <textarea id="message-input" rows="1" placeholder="Введите сообщение..."></textarea>
+                <button type="button" id="voice-btn" class="voice-btn"
+                        title="Удерживайте для записи голосового"
+                        aria-label="Записать голосовое сообщение" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="9" y="2.5" width="6" height="11" rx="3"/>
+                        <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"/>
+                        <path d="M12 17v4.5"/>
+                        <path d="M8.5 21.5h7"/>
+                    </svg>
+                </button>
                 <button type="submit" title="Отправить" aria-label="Отправить">
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                         <path d="M22 2 11 13"/>

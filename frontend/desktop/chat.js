@@ -8,6 +8,8 @@ import { Presence } from "../shared/presence.js";
 import { Realtime } from "../shared/realtime.js";
 import { Session } from "../shared/session.js";
 import { UI } from "../shared/ui.js";
+import { VoiceRecorder } from "../shared/voice-recorder.js";
+import { stopAllVoicePlayback } from "../shared/voice-player.js";
 import {
     appendIncoming,
     appendMessage,
@@ -94,6 +96,15 @@ export const Chat = {
             document.getElementById("image-input").click();
         document.getElementById("image-input").onchange = (e) =>
             this.addImages(e.target);
+        VoiceRecorder.init({
+            canRecord: () =>
+                this.currentChatId !== null
+                && !MessageActions.isEditing()
+                && ComposerAttachments.files().length === 0
+                && (this.chatType !== "channel"
+                    || this.chatOwnerId === Session.userId()),
+            onRecord: (blob, duration) => this.sendVoice(blob, duration)
+        });
         document.getElementById("chat-contact-banner-add").onclick =
             () => this.addPeerToContacts();
         document.getElementById("chat-contact-banner-close").onclick =
@@ -521,6 +532,7 @@ export const Chat = {
 
         document.getElementById("chat-window").classList.add("hidden");
         document.getElementById("chat-placeholder").classList.remove("hidden");
+        stopAllVoicePlayback();
         document.getElementById("messages").innerHTML = "";
         document.getElementById("chat-title").textContent = "";
     },
@@ -806,6 +818,38 @@ export const Chat = {
         } finally {
             this.photosSending = false;
             ComposerAttachments.setBusy(false);
+        }
+    },
+
+    // Голосовое сообщение: запись уже остановлена, отправляем файл отдельным
+    // сообщением. Цитата ответа сохраняется, как и у обычной отправки.
+    async sendVoice(blob, duration) {
+        const chatId = this.currentChatId;
+        if (chatId === null || this.voiceSending) return;
+        this.voiceSending = true;
+        try {
+            const msg = await API.uploadVoice(
+                chatId,
+                blob,
+                duration,
+                MessageActions.replyToId()
+            );
+            // Пользователь мог уйти в другой чат, пока шла загрузка.
+            if (this.currentChatId !== chatId) return;
+            MessageActions.clearReply();
+
+            const box = document.getElementById("messages");
+            const hint = box.querySelector(".empty-hint");
+            if (hint) hint.remove();
+            appendMessage(box, msg, this.messageOptions());
+            this.applyCachedStatuses(chatId);
+            UI.scrollToBottom(box);
+            // Превью в списке чатов обновится в фоне
+            this.refreshList();
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            this.voiceSending = false;
         }
     },
 

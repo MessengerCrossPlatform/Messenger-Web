@@ -10,6 +10,7 @@ import { UI } from "./ui.js";
 function preview(message) {
     if (!message || message.is_deleted) return "Сообщение удалено";
     if (message.text) return message.text;
+    if (message.audio_url) return "🎤 Голосовое сообщение";
     const urls = Array.isArray(message.media_urls) ? message.media_urls : [];
     if (urls.length || message.media_url) return "📷 Изображение";
     return "Сообщение";

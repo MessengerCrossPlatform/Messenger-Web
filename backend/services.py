@@ -215,6 +215,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
                     last_favorite.text,
                     last_favorite.media_url,
                     last_favorite.is_deleted,
+                    getattr(last_favorite, "audio_url", None),
                 )
                 if last_favorite
                 else None
@@ -235,6 +236,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
             models.Chat,
             last_msg.text,
             last_msg.media_url,
+            last_msg.audio_url,
             last_msg.created_at,
             last_msg.is_deleted,
             models.ChatMember.is_pinned,
@@ -262,7 +264,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
     private_ids = [chat.id for chat, *_ in rows if chat.type == "private"]
     peers = _private_peers(db, private_ids, user.id)
 
-    for chat, last_text, last_media, last_at, last_deleted, is_pinned, pinned_at in rows:
+    for chat, last_text, last_media, last_audio, last_at, last_deleted, is_pinned, pinned_at in rows:
         title = chat.name
         peer_id = None
         peer_username = None
@@ -292,7 +294,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
                 id=chat.id,
                 title=title or "Без названия",
                 is_favorites=False,
-                last_message=_message_preview(last_text, last_media, bool(last_deleted)),
+                last_message=_message_preview(last_text, last_media, bool(last_deleted), last_audio),
                 last_message_at=last_at,
                 peer_id=peer_id,
                 peer_username=peer_username,
@@ -339,12 +341,19 @@ def _private_peers(db: Session, chat_ids: list[int], user_id: int) -> dict[int, 
     return dict(rows)
 
 
-def _message_preview(text: str | None, media_url: str | None, is_deleted: bool = False) -> str | None:
+def _message_preview(
+    text: str | None,
+    media_url: str | None,
+    is_deleted: bool = False,
+    audio_url: str | None = None,
+) -> str | None:
     """Превью для списка чатов: у сообщения только с картинкой текста нет."""
     if is_deleted:
         return "Сообщение удалено"
     if text:
         return text
+    if audio_url:
+        return "🎤 Голосовое сообщение"
     if media_url:
         return "📷 Изображение"
     return None
@@ -1009,6 +1018,8 @@ def serialize_message(
         text=None if deleted else msg.text,
         media_url=None if deleted else msg.media_url,
         media_urls=[] if deleted else message_media_urls(msg),
+        audio_url=None if deleted else getattr(msg, "audio_url", None),
+        audio_duration=None if deleted else getattr(msg, "audio_duration", None),
         created_at=msg.created_at,
         reply_to_id=None if deleted else msg.reply_to_id,
         reply_to_nickname=None if deleted else msg.reply_to_nickname,
@@ -1405,6 +1416,8 @@ def _reply_snapshot(
         preview = "Сообщение удалено"
     elif target.text:
         preview = target.text
+    elif getattr(target, "audio_url", None):
+        preview = "🎤 Голосовое сообщение"
     elif target.media_url:
         preview = "📷 Изображение"
     else:
@@ -1420,6 +1433,8 @@ def _insert_message(
     reply_to_id: int | None,
     media_url: str | None = None,
     media_urls: list[str] | None = None,
+    audio_url: str | None = None,
+    audio_duration: int | None = None,
     reply_to_nickname: str | None = None,
     reply_to_text: str | None = None,
     forwarded_from_nickname: str | None = None,
@@ -1434,6 +1449,8 @@ def _insert_message(
         text=text,
         media_url=urls[0] if urls else None,
         media_urls=encode_media_urls(urls),
+        audio_url=audio_url,
+        audio_duration=audio_duration,
         reply_to_id=reply_to_id,
         reply_to_nickname=reply_to_nickname,
         reply_to_text=reply_to_text,
@@ -1540,6 +1557,48 @@ def create_image_message(
         text,
         reply_to_id,
         media_urls=urls,
+        reply_to_nickname=reply_nickname,
+        reply_to_text=reply_text,
+    )
+    if channel_title is not None:
+        record_message_views(db, user, [msg.id])
+    return serialize_message(
+        msg,
+        channel_title or user.nickname,
+        view_chat_id=chat_id,
+        views_count=1 if channel_title is not None else 0,
+    )
+
+
+def create_audio_message(
+    db: Session,
+    user: models.User,
+    chat_id: int,
+    audio_url: str,
+    audio_duration: int,
+    reply_to_id: int | None = None,
+) -> schemas.MessageResponse:
+    """Голосовое сообщение: файл уже на диске, в БД — путь и длительность."""
+    if not audio_url:
+        raise HTTPException(status_code=400, detail="Не выбран аудиофайл")
+    if audio_duration <= 0:
+        raise HTTPException(status_code=400, detail="Не удалось определить длительность записи")
+    if audio_duration > media.MAX_AUDIO_DURATION:
+        raise HTTPException(status_code=400, detail="Голосовое сообщение длиннее 5 минут")
+
+    channel_title = _require_post_access(db, user, chat_id)
+    if channel_title is not None and reply_to_id is not None:
+        raise HTTPException(status_code=400, detail="В канале нельзя отвечать на посты")
+
+    reply_nickname, reply_text = _reply_snapshot(db, user, chat_id, reply_to_id)
+    msg = _insert_message(
+        db,
+        user,
+        chat_id,
+        None,
+        reply_to_id,
+        audio_url=audio_url,
+        audio_duration=audio_duration,
         reply_to_nickname=reply_nickname,
         reply_to_text=reply_text,
     )
@@ -1680,6 +1739,8 @@ def delete_messages(db: Session, user: models.User, message_ids: list[int]) -> l
         msg.text = None
         msg.media_url = None
         msg.media_urls = None
+        msg.audio_url = None
+        msg.audio_duration = None
         # Удалённое сообщение больше не может висеть в закреплённых.
         msg.is_pinned = False
         msg.pinned_at = None
@@ -1763,6 +1824,8 @@ def forward_messages(
                 text=source.text,
                 media_url=source_urls[0] if source_urls else None,
                 media_urls=encode_media_urls(source_urls),
+                audio_url=getattr(source, "audio_url", None),
+                audio_duration=getattr(source, "audio_duration", None),
                 reply_to_id=None,
                 reply_to_nickname=source.reply_to_nickname if keep_reply else None,
                 reply_to_text=source.reply_to_text if keep_reply else None,
