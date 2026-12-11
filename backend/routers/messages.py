@@ -68,8 +68,7 @@ async def _read_video_note_upload(file: UploadFile) -> tuple[bytes, str]:
     # MediaRecorder отдаёт video/webm или video/mp4, мобильные клиенты —
     # video/mp4. Некоторые браузеры присылают общий application/octet-stream.
     if content_type and not (
-        content_type.startswith("video/")
-        or content_type in ("application/octet-stream", "application/ogg")
+        content_type.startswith("video/") or content_type in ("application/octet-stream", "application/ogg")
     ):
         raise HTTPException(status_code=400, detail="Можно отправлять только видео")
 
