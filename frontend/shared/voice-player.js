@@ -5,6 +5,7 @@
 
 import { CONFIG } from "./config.js";
 import { UI } from "./ui.js";
+import { stopAllVideoPlayback } from "./video-note-player.js";
 
 let activeAudio = null;
 
@@ -116,6 +117,7 @@ export function createVoicePlayer(msg) {
         event.stopPropagation();
         if (audio.paused) {
             pauseActive(audio);
+            stopAllVideoPlayback();
             activeAudio = audio;
             audio.play().catch(() => {
                 UI.toast("Не удалось воспроизвести запись");

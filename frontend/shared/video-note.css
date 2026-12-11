@@ -1,0 +1,335 @@
+/* Видеосообщения-кружки: плеер в пузыре и полноэкранная запись. */
+
+body.video-note-open {
+    overflow: hidden;
+}
+
+/* ---------- Плеер в переписке ---------- */
+
+.video-note-message {
+    position: relative;
+    width: min(210px, 62vw);
+    aspect-ratio: 1;
+    margin: 2px 0;
+    cursor: pointer;
+    --video-note-progress: 0%;
+}
+
+.video-note-player-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    padding: 3px;
+    background: conic-gradient(
+        var(--accent-soft, var(--accent)) var(--video-note-progress),
+        rgba(127, 127, 127, 0.24) 0
+    );
+}
+
+.video-note-video {
+    position: absolute;
+    inset: 3px;
+    width: calc(100% - 6px);
+    height: calc(100% - 6px);
+    border-radius: 50%;
+    object-fit: cover;
+    background: #05070a;
+    display: block;
+}
+
+.video-note-play-overlay {
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.22);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.16s ease, visibility 0.16s ease;
+    pointer-events: none;
+}
+
+.video-note-play-overlay.is-visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+.video-note-play-overlay.is-loading::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    border-top-color: #fff;
+    animation: video-note-spin 0.9s linear infinite;
+}
+
+.video-note-play-overlay svg {
+    width: 50px;
+    height: 50px;
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.4));
+}
+
+.video-note-message.is-playing .video-note-play-overlay {
+    opacity: 0;
+    visibility: hidden;
+}
+
+.video-note-mute {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    cursor: pointer;
+    z-index: 2;
+    backdrop-filter: blur(4px);
+}
+
+.video-note-mute:hover {
+    background: rgba(0, 0, 0, 0.7);
+}
+
+.video-note-mute svg {
+    width: 18px;
+    height: 18px;
+}
+
+.video-note-time {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.5);
+    color: #fff;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* ---------- Полноэкранная запись ---------- */
+
+.video-note-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+        env(safe-area-inset-bottom) env(safe-area-inset-left);
+    color: #fff;
+    background:
+        radial-gradient(circle at 50% 38%, rgba(64, 110, 170, 0.34), transparent 58%),
+        #0a0d12;
+}
+
+.video-note-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px 4px;
+}
+
+.video-note-close {
+    width: 42px;
+    height: 42px;
+    flex: 0 0 auto;
+    padding: 0 0 3px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 30px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.video-note-close:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.video-note-title {
+    flex: 1;
+    text-align: center;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+}
+
+.video-note-timer {
+    min-width: 52px;
+    flex: 0 0 auto;
+    text-align: right;
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+}
+
+.video-note-stage {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 8px 20px 22px;
+    overflow: hidden;
+}
+
+.video-note-ring {
+    position: relative;
+    width: min(74vw, 44vh, 330px);
+    aspect-ratio: 1;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    padding: 4px;
+    background: conic-gradient(
+        #4ea1ff var(--video-note-progress, 0%),
+        rgba(255, 255, 255, 0.16) 0
+    );
+}
+
+.video-note-preview {
+    width: 100%;
+    height: 100%;
+    display: block;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #05070a;
+    transform: scaleX(-1);
+}
+
+.video-note-preview.is-mirrored {
+    transform: scaleX(-1);
+}
+
+.video-note-preview:not(.is-mirrored) {
+    transform: none;
+}
+
+.video-note-hint {
+    max-width: 320px;
+    text-align: center;
+    font-size: 13.5px;
+    line-height: 1.4;
+    opacity: 0.72;
+}
+
+.video-note-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 8px 40px calc(30px + env(safe-area-inset-bottom));
+}
+
+.video-note-switch,
+.video-note-spacer {
+    width: 54px;
+    height: 54px;
+    flex: 0 0 auto;
+}
+
+.video-note-switch {
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.video-note-switch:hover {
+    background: rgba(255, 255, 255, 0.24);
+}
+
+.video-note-switch:active {
+    transform: scale(0.93);
+}
+
+.video-note-switch:disabled,
+.video-note-record:disabled {
+    opacity: 0.38;
+    cursor: default;
+}
+
+.video-note-switch svg {
+    width: 25px;
+    height: 25px;
+}
+
+.video-note-record {
+    position: relative;
+    width: 80px;
+    height: 80px;
+    flex: 0 0 auto;
+    padding: 0;
+    border: 4px solid rgba(255, 255, 255, 0.9);
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.video-note-record::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: #e5484d;
+    transform: translate(-50%, -50%);
+    transition: width 0.16s ease, height 0.16s ease, border-radius 0.16s ease;
+}
+
+.video-note-record:hover {
+    transform: scale(1.04);
+}
+
+.video-note-record:active {
+    transform: scale(0.95);
+}
+
+.video-note-record.is-recording::after {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+}
+
+@keyframes video-note-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 420px) {
+    .video-note-controls {
+        padding-left: 28px;
+        padding-right: 28px;
+    }
+
+    .video-note-ring {
+        width: min(78vw, 42vh, 300px);
+    }
+}

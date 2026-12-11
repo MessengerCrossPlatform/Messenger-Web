@@ -103,7 +103,8 @@ export const Chat = {
                 && ComposerAttachments.files().length === 0
                 && (this.chatType !== "channel"
                     || this.chatOwnerId === Session.userId()),
-            onRecord: (blob, duration) => this.sendVoice(blob, duration)
+            onRecord: (blob, duration) => this.sendVoice(blob, duration),
+            onVideoRecord: (blob, duration) => this.sendVideoNote(blob, duration)
         });
         document.getElementById("chat-contact-banner-add").onclick =
             () => this.addPeerToContacts();
@@ -850,6 +851,38 @@ export const Chat = {
             alert(err.message);
         } finally {
             this.voiceSending = false;
+        }
+    },
+
+    // Видеосообщение-кружок: запись уже остановлена, отправляем файл
+    // отдельным сообщением. Цитата ответа сохраняется.
+    async sendVideoNote(blob, duration) {
+        const chatId = this.currentChatId;
+        if (chatId === null || this.videoSending) return;
+        this.videoSending = true;
+        try {
+            const msg = await API.uploadVideoNote(
+                chatId,
+                blob,
+                duration,
+                MessageActions.replyToId()
+            );
+            // Пользователь мог уйти в другой чат, пока шла загрузка.
+            if (this.currentChatId !== chatId) return;
+            MessageActions.clearReply();
+
+            const box = document.getElementById("messages");
+            const hint = box.querySelector(".empty-hint");
+            if (hint) hint.remove();
+            appendMessage(box, msg, this.messageOptions());
+            this.applyCachedStatuses(chatId);
+            UI.scrollToBottom(box);
+            // Превью в списке чатов обновится в фоне
+            this.refreshList();
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            this.videoSending = false;
         }
     },
 

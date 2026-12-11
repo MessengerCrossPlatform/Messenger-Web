@@ -6,6 +6,11 @@ import { openImageLightbox } from "./lightbox.js";
 import { Session } from "./session.js";
 import { UI } from "./ui.js";
 import { createVoicePlayer, stopAllVoicePlayback, stopVoiceIn } from "./voice-player.js";
+import {
+    createVideoNotePlayer,
+    stopAllVideoPlayback,
+    stopVideoIn
+} from "./video-note-player.js";
 
 // Классы отличаются только оформлением, структура DOM у обеих версий одинаковая.
 export const MESSAGE_CLASSES = {
@@ -318,7 +323,9 @@ function quotePreview(msg, options) {
         text = "Сообщение удалено";
     } else if (!text && target) {
         text = target.text
-            || (target.audio_url
+            || (target.video_note_url
+                ? "📹 Видеосообщение"
+                : target.audio_url
                 ? "🎤 Голосовое сообщение"
                 : messageMediaUrls(target).length
                 ? "📷 Изображение"
@@ -377,6 +384,7 @@ export function renderMessage(msg, options) {
         options.classes.bubble
             + (mediaUrls.length ? " has-image" : "")
             + (msg.audio_url ? " has-audio" : "")
+            + (msg.video_note_url ? " has-video-note" : "")
             + (msg.is_deleted ? " is-deleted" : "")
     );
 
@@ -457,6 +465,11 @@ export function renderMessage(msg, options) {
                 grid.appendChild(cell);
             });
             bubble.appendChild(grid);
+        }
+
+        // Видеосообщение-кружок: круглый плеер, звук включается по клику
+        if (msg.video_note_url) {
+            bubble.appendChild(createVideoNotePlayer(msg));
         }
 
         // Голосовое сообщение: собственный плеер с прогрессом и длительностью
@@ -576,7 +589,9 @@ function replySnapshotText(reply) {
     if (!reply) return null;
     if (reply.is_deleted) return "Сообщение удалено";
     return reply.text
-        || (reply.audio_url
+        || (reply.video_note_url
+            ? "📹 Видеосообщение"
+            : reply.audio_url
             ? "🎤 Голосовое сообщение"
             : messageMediaUrls(reply).length
             ? "📷 Изображение"
@@ -658,6 +673,7 @@ export function updateMessageRow(box, msg, options) {
         };
     }
     stopVoiceIn(row);
+    stopVideoIn(row);
     row.replaceWith(renderMessage(nextMsg, options));
     return true;
 }
@@ -777,6 +793,7 @@ export async function loadMessageHistory(box, chatId, options) {
     watchHistoryScroll(box);
 
     stopAllVoicePlayback();
+    stopAllVideoPlayback();
     box.innerHTML = "";
     box.appendChild(UI.el("div", "loading", "Загрузка…"));
 
@@ -784,6 +801,7 @@ export async function loadMessageHistory(box, chatId, options) {
         const items = await API.getMessages(chatId, { limit: HISTORY_PAGE_SIZE });
         if (historyState.get(box) !== state) return items;
         stopAllVoicePlayback();
+        stopAllVideoPlayback();
         box.innerHTML = "";
         if (!items.length) {
             box.appendChild(UI.el("div", "empty-hint", "Сообщений пока нет"));

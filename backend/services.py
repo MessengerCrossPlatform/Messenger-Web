@@ -216,6 +216,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
                     last_favorite.media_url,
                     last_favorite.is_deleted,
                     getattr(last_favorite, "audio_url", None),
+                    getattr(last_favorite, "video_note_url", None),
                 )
                 if last_favorite
                 else None
@@ -237,6 +238,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
             last_msg.text,
             last_msg.media_url,
             last_msg.audio_url,
+            last_msg.video_note_url,
             last_msg.created_at,
             last_msg.is_deleted,
             models.ChatMember.is_pinned,
@@ -264,7 +266,7 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
     private_ids = [chat.id for chat, *_ in rows if chat.type == "private"]
     peers = _private_peers(db, private_ids, user.id)
 
-    for chat, last_text, last_media, last_audio, last_at, last_deleted, is_pinned, pinned_at in rows:
+    for chat, last_text, last_media, last_audio, last_video_note, last_at, last_deleted, is_pinned, pinned_at in rows:
         title = chat.name
         peer_id = None
         peer_username = None
@@ -294,7 +296,13 @@ def list_chats(db: Session, user: models.User) -> schemas.ChatListResponse:
                 id=chat.id,
                 title=title or "Без названия",
                 is_favorites=False,
-                last_message=_message_preview(last_text, last_media, bool(last_deleted), last_audio),
+                last_message=_message_preview(
+                    last_text,
+                    last_media,
+                    bool(last_deleted),
+                    last_audio,
+                    last_video_note,
+                ),
                 last_message_at=last_at,
                 peer_id=peer_id,
                 peer_username=peer_username,
@@ -346,12 +354,15 @@ def _message_preview(
     media_url: str | None,
     is_deleted: bool = False,
     audio_url: str | None = None,
+    video_note_url: str | None = None,
 ) -> str | None:
     """Превью для списка чатов: у сообщения только с картинкой текста нет."""
     if is_deleted:
         return "Сообщение удалено"
     if text:
         return text
+    if video_note_url:
+        return "📹 Видеосообщение"
     if audio_url:
         return "🎤 Голосовое сообщение"
     if media_url:
@@ -1020,6 +1031,8 @@ def serialize_message(
         media_urls=[] if deleted else message_media_urls(msg),
         audio_url=None if deleted else getattr(msg, "audio_url", None),
         audio_duration=None if deleted else getattr(msg, "audio_duration", None),
+        video_note_url=None if deleted else getattr(msg, "video_note_url", None),
+        video_note_duration=None if deleted else getattr(msg, "video_note_duration", None),
         created_at=msg.created_at,
         reply_to_id=None if deleted else msg.reply_to_id,
         reply_to_nickname=None if deleted else msg.reply_to_nickname,
@@ -1416,6 +1429,8 @@ def _reply_snapshot(
         preview = "Сообщение удалено"
     elif target.text:
         preview = target.text
+    elif getattr(target, "video_note_url", None):
+        preview = "📹 Видеосообщение"
     elif getattr(target, "audio_url", None):
         preview = "🎤 Голосовое сообщение"
     elif target.media_url:
@@ -1435,6 +1450,8 @@ def _insert_message(
     media_urls: list[str] | None = None,
     audio_url: str | None = None,
     audio_duration: int | None = None,
+    video_note_url: str | None = None,
+    video_note_duration: int | None = None,
     reply_to_nickname: str | None = None,
     reply_to_text: str | None = None,
     forwarded_from_nickname: str | None = None,
@@ -1451,6 +1468,8 @@ def _insert_message(
         media_urls=encode_media_urls(urls),
         audio_url=audio_url,
         audio_duration=audio_duration,
+        video_note_url=video_note_url,
+        video_note_duration=video_note_duration,
         reply_to_id=reply_to_id,
         reply_to_nickname=reply_to_nickname,
         reply_to_text=reply_to_text,
@@ -1612,6 +1631,48 @@ def create_audio_message(
     )
 
 
+def create_video_note_message(
+    db: Session,
+    user: models.User,
+    chat_id: int,
+    video_note_url: str,
+    video_note_duration: int,
+    reply_to_id: int | None = None,
+) -> schemas.MessageResponse:
+    """Видеосообщение-кружок: файл уже на диске, в БД — путь и длительность."""
+    if not video_note_url:
+        raise HTTPException(status_code=400, detail="Не выбран видеофайл")
+    if video_note_duration <= 0:
+        raise HTTPException(status_code=400, detail="Не удалось определить длительность записи")
+    if video_note_duration > media.MAX_VIDEO_NOTE_DURATION:
+        raise HTTPException(status_code=400, detail="Видеосообщение длиннее 1 минуты")
+
+    channel_title = _require_post_access(db, user, chat_id)
+    if channel_title is not None and reply_to_id is not None:
+        raise HTTPException(status_code=400, detail="В канале нельзя отвечать на посты")
+
+    reply_nickname, reply_text = _reply_snapshot(db, user, chat_id, reply_to_id)
+    msg = _insert_message(
+        db,
+        user,
+        chat_id,
+        None,
+        reply_to_id,
+        video_note_url=video_note_url,
+        video_note_duration=video_note_duration,
+        reply_to_nickname=reply_nickname,
+        reply_to_text=reply_text,
+    )
+    if channel_title is not None:
+        record_message_views(db, user, [msg.id])
+    return serialize_message(
+        msg,
+        channel_title or user.nickname,
+        view_chat_id=chat_id,
+        views_count=1 if channel_title is not None else 0,
+    )
+
+
 def _get_message(db: Session, message_id: int) -> models.Message:
     msg = db.query(models.Message).filter(models.Message.id == message_id).first()
     if not msg:
@@ -1741,6 +1802,8 @@ def delete_messages(db: Session, user: models.User, message_ids: list[int]) -> l
         msg.media_urls = None
         msg.audio_url = None
         msg.audio_duration = None
+        msg.video_note_url = None
+        msg.video_note_duration = None
         # Удалённое сообщение больше не может висеть в закреплённых.
         msg.is_pinned = False
         msg.pinned_at = None
@@ -1826,6 +1889,8 @@ def forward_messages(
                 media_urls=encode_media_urls(source_urls),
                 audio_url=getattr(source, "audio_url", None),
                 audio_duration=getattr(source, "audio_duration", None),
+                video_note_url=getattr(source, "video_note_url", None),
+                video_note_duration=getattr(source, "video_note_duration", None),
                 reply_to_id=None,
                 reply_to_nickname=source.reply_to_nickname if keep_reply else None,
                 reply_to_text=source.reply_to_text if keep_reply else None,

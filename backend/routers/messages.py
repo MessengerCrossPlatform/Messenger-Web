@@ -62,6 +62,29 @@ async def _read_audio_upload(file: UploadFile) -> tuple[bytes, str]:
     return data, extension
 
 
+async def _read_video_note_upload(file: UploadFile) -> tuple[bytes, str]:
+    """Читает видеосообщение и проверяет формат по сигнатуре."""
+    content_type = (file.content_type or "").lower()
+    # MediaRecorder отдаёт video/webm или video/mp4, мобильные клиенты —
+    # video/mp4. Некоторые браузеры присылают общий application/octet-stream.
+    if content_type and not (
+        content_type.startswith("video/")
+        or content_type in ("application/octet-stream", "application/ogg")
+    ):
+        raise HTTPException(status_code=400, detail="Можно отправлять только видео")
+
+    data = await file.read(media.MAX_VIDEO_NOTE_SIZE + 1)
+    if len(data) > media.MAX_VIDEO_NOTE_SIZE:
+        raise HTTPException(status_code=413, detail="Видеосообщение больше 50 МБ")
+    if not data:
+        raise HTTPException(status_code=400, detail="Пустой файл")
+
+    extension = media.detect_video_extension(data[:16])
+    if extension is None:
+        raise HTTPException(status_code=400, detail="Файл не является видео")
+    return data, extension
+
+
 def _action_recipients(db: Session, user: models.User, chat_id: int) -> list[int]:
     if chat_id == FAVORITES_CHAT_ID:
         return [user.id]
@@ -320,6 +343,67 @@ async def upload_voice(
         chat_id,
         result.sender_nickname or current_user.nickname,
         "🎤 Голосовое сообщение",
+        None,
+        result.id,
+    )
+
+    return result
+
+
+@router.post("/video-note", response_model=schemas.MessageResponse)
+async def upload_video_note(
+    background_tasks: BackgroundTasks,
+    chat_id: int = Form(...),
+    duration: int = Form(...),
+    file: UploadFile | None = File(None),
+    reply_to_id: int | None = Form(None),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Видеосообщение-кружок: файл записи и её длительность в секундах.
+
+    Как и голосовое, длительность присылает клиент: она нужна плееру до
+    загрузки метаданных и ограничивает запись одной минутой.
+    """
+    if file is None:
+        raise HTTPException(status_code=400, detail="Выберите видеосообщение")
+    if duration <= 0:
+        raise HTTPException(status_code=400, detail="Слишком короткая запись")
+    if duration > media.MAX_VIDEO_NOTE_DURATION:
+        raise HTTPException(status_code=400, detail="Видеосообщение длиннее 1 минуты")
+
+    data, extension = await _read_video_note_upload(file)
+
+    # Диск и база синхронные: в пуле потоков они не останавливают event loop.
+    def save():
+        video_note_url = media.save_video_note(data, extension)
+        try:
+            result = services.create_video_note_message(
+                db,
+                current_user,
+                chat_id,
+                video_note_url,
+                duration,
+                reply_to_id,
+            )
+        except Exception:
+            # Сообщение не сохранилось — файл-сирота на диске не нужен
+            media.delete_video_note(video_note_url)
+            raise
+        return result, events.recipients_for(db, result, chat_id)
+
+    result, recipients = await run_in_threadpool(save)
+    # Для канала sender_nickname — это название канала, а не имя владельца.
+    event = events.build_event(result, chat_id, result.sender_nickname or current_user.nickname)
+    background_tasks.add_task(events.publish, recipients, event)
+
+    push_recipients = [user_id for user_id in recipients if user_id != current_user.id]
+    background_tasks.add_task(
+        push.notify_new_message,
+        push_recipients,
+        chat_id,
+        result.sender_nickname or current_user.nickname,
+        "📹 Видеосообщение",
         None,
         result.id,
     )

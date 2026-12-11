@@ -1,12 +1,15 @@
 // Запись голосовых сообщений по удержанию кнопки.
 //
 // Модуль общий для десктопной и мобильной версий: держим микрофон, пока
-// палец или кнопка мыши нажаты, отпускание отправляет запись. Максимум —
-// 5 минут, дальше запись останавливается и уходит автоматически.
+// палец или кнопка мыши нажаты, отпускание отправляет запись. Короткий клик
+// по кнопке (без удержания) открывает запись видеосообщения-кружка.
+// Максимум голосового — 5 минут, дальше запись останавливается и уходит сама.
 
 import { UI } from "./ui.js";
+import { VideoNoteRecorder } from "./video-note-recorder.js";
 
 export const MAX_VOICE_SECONDS = 5 * 60;
+const HOLD_DELAY_MS = 260;
 
 let options = null;
 let button = null;
@@ -26,6 +29,8 @@ let uploading = false;
 let cancelled = false;
 let tooShort = false;
 let pendingDuration = 0;
+let holdTimer = null;
+let tapCandidate = false;
 
 function supported() {
     return Boolean(
@@ -211,17 +216,37 @@ function onPointerDown(event) {
         return;
     }
     pressing = true;
+    tapCandidate = true;
     try {
         button.setPointerCapture(event.pointerId);
     } catch (err) {
         // Захват не критичен: pointerup слушаем и на window
     }
-    begin();
+    // Не начинаем запись сразу: сначала ждём, удержит ли пользователь
+    // кнопку. Короткий клик — это уже видеосообщение.
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+        holdTimer = null;
+        if (!pressing) return;
+        tapCandidate = false;
+        begin();
+    }, HOLD_DELAY_MS);
 }
 
 function onPointerUp(event) {
     if (!pressing) return;
     pressing = false;
+    const wasTap = tapCandidate && holdTimer !== null;
+    if (holdTimer !== null) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+    }
+    tapCandidate = false;
+
+    if (wasTap) {
+        openVideoNote();
+        return;
+    }
     if (recording) {
         stopRecording(true);
     } else if (starting) {
@@ -237,9 +262,25 @@ function onPointerUp(event) {
 }
 
 function onPointerCancel() {
+    if (holdTimer !== null) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+    }
+    tapCandidate = false;
     if (!pressing) return;
     pressing = false;
     if (recording) stopRecording(false);
+}
+
+function openVideoNote() {
+    if (!options?.onVideoRecord) {
+        UI.toast("Запись видеосообщений недоступна");
+        return;
+    }
+    VideoNoteRecorder.open({
+        canRecord: options.canRecord,
+        onRecord: options.onVideoRecord
+    });
 }
 
 function onKeyDown(event) {
@@ -262,8 +303,11 @@ export const VoiceRecorder = {
             return;
         }
 
-        button.title = "Удерживайте для записи голосового";
-        button.setAttribute("aria-label", "Записать голосовое сообщение");
+        button.title = "Удерживайте для голосового, нажмите для видеосообщения";
+        button.setAttribute(
+            "aria-label",
+            "Записать голосовое сообщение или открыть запись видео"
+        );
 
         button.addEventListener("pointerdown", onPointerDown);
         window.addEventListener("pointerup", onPointerUp);

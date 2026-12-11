@@ -99,6 +99,10 @@ class Message(Base):
     # метаданных, а в списке чатов по ней строится подпись.
     audio_url = Column(Text, nullable=True)
     audio_duration = Column(Integer, nullable=True)
+    # Видеосообщение (кружок): путь /uploads/video_notes/<uuid>.<ext>
+    # и длительность в секундах (не больше 60).
+    video_note_url = Column(Text, nullable=True)
+    video_note_duration = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     reply_to_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
     # Снимок цитаты: оригинал может быть удалён, а историю ответа показываем.

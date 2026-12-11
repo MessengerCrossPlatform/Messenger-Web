@@ -115,6 +115,9 @@ CREATE TABLE messages (
     -- Голосовое сообщение: путь к файлу и длительность в секундах (до 300).
     audio_url TEXT DEFAULT NULL,
     audio_duration INTEGER DEFAULT NULL,
+    -- Видеосообщение-кружок: путь к файлу и длительность в секундах (до 60).
+    video_note_url TEXT DEFAULT NULL,
+    video_note_duration INTEGER DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     reply_to_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     -- Снимок цитаты на момент ответа: оригинал может быть удалён или изменён.

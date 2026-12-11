@@ -27,6 +27,9 @@ WALLPAPERS_URL_PREFIX = "/uploads/wallpapers"
 # Голосовые сообщения: относительный путь хранится в messages.audio_url.
 AUDIO_DIR = os.path.join(UPLOADS_ROOT, "audio")
 AUDIO_URL_PREFIX = "/uploads/audio"
+# Видеосообщения-кружки: путь хранится в messages.video_note_url.
+VIDEO_NOTES_DIR = os.path.join(UPLOADS_ROOT, "video_notes")
+VIDEO_NOTES_URL_PREFIX = "/uploads/video_notes"
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5 МБ
 MAX_AVATAR_SIZE = 5 * 1024 * 1024  # 5 МБ
@@ -35,6 +38,10 @@ MAX_WALLPAPER_SIZE = 10 * 1024 * 1024  # 10 МБ: обои обычно круп
 # 5 минут opus/aac занимают 2–5 МБ; запас нужен для менее удачных кодеков.
 MAX_AUDIO_SIZE = 20 * 1024 * 1024  # 20 МБ
 MAX_AUDIO_DURATION = 5 * 60  # 5 минут, как на клиентах
+# Минута видео с телефона даже в среднем качестве редко превышает 20 МБ;
+# 50 МБ оставляем запасом для iOS, где битрейт выше.
+MAX_VIDEO_NOTE_SIZE = 50 * 1024 * 1024  # 50 МБ
+MAX_VIDEO_NOTE_DURATION = 60  # минута, как в Telegram
 
 # content-type от клиента легко подделать, поэтому формат определяем по первым
 # байтам файла, а имя генерируем сами: в filename могло прийти что угодно,
@@ -80,6 +87,10 @@ def ensure_audio_dir() -> None:
     os.makedirs(AUDIO_DIR, exist_ok=True)
 
 
+def ensure_video_notes_dir() -> None:
+    os.makedirs(VIDEO_NOTES_DIR, exist_ok=True)
+
+
 def ensure_upload_dirs() -> None:
     """Создаёт все папки загрузок до монтирования /uploads в StaticFiles."""
     ensure_images_dir()
@@ -87,6 +98,7 @@ def ensure_upload_dirs() -> None:
     ensure_group_avatars_dir()
     ensure_wallpapers_dir()
     ensure_audio_dir()
+    ensure_video_notes_dir()
 
 
 def detect_image_extension(head: bytes) -> str | None:
@@ -161,6 +173,30 @@ def save_audio(data: bytes, extension: str) -> str:
     return f"{AUDIO_URL_PREFIX}/{filename}"
 
 
+def detect_video_extension(head: bytes) -> str | None:
+    """Возвращает расширение видеофайла по сигнатуре.
+
+    Браузеры пишут видео в WebM (Chrome/Firefox) или MP4 (Safari),
+    мобильные клиенты — в MP4. Контейнер MP4/MOV определяем по боксу ftyp.
+    """
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return ".webm"
+    if head.startswith(b"OggS"):
+        return ".ogv"
+    if head[4:8] == b"ftyp":
+        return ".mp4"
+    return None
+
+
+def save_video_note(data: bytes, extension: str) -> str:
+    """Пишет видеосообщение и возвращает URL для video_note_url."""
+    ensure_video_notes_dir()
+    filename = f"{uuid.uuid4().hex}{extension}"
+    with open(os.path.join(VIDEO_NOTES_DIR, filename), "wb") as file:
+        file.write(data)
+    return f"{VIDEO_NOTES_URL_PREFIX}/{filename}"
+
+
 def delete_image(media_url: str) -> None:
     """Удаляет файл, если сообщение сохранить не удалось."""
     if not media_url.startswith(IMAGES_URL_PREFIX + "/"):
@@ -178,6 +214,17 @@ def delete_audio(audio_url: str) -> None:
     if not audio_url.startswith(AUDIO_URL_PREFIX + "/"):
         return
     path = os.path.join(AUDIO_DIR, os.path.basename(audio_url))
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def delete_video_note(video_note_url: str) -> None:
+    """Удаляет файл видеосообщения, если запись не сохранилась."""
+    if not video_note_url.startswith(VIDEO_NOTES_URL_PREFIX + "/"):
+        return
+    path = os.path.join(VIDEO_NOTES_DIR, os.path.basename(video_note_url))
     try:
         os.remove(path)
     except OSError:

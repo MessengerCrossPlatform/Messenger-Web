@@ -165,6 +165,9 @@ class MessageResponse(BaseModel):
     # Голосовое сообщение: относительный путь и длительность в секундах
     audio_url: str | None = None
     audio_duration: int | None = None
+    # Видеосообщение-кружок: относительный путь и длительность в секундах
+    video_note_url: str | None = None
+    video_note_duration: int | None = None
     created_at: UtcDatetime
     reply_to_id: int | None = None
     # Снимок цитаты на момент ответа
