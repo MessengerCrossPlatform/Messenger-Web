@@ -440,6 +440,13 @@ body.confirm-open {
     background: var(--bg-elevated);
     border-radius: 12px;
 }
+.auth-logo {
+    display: block;
+    width: 84px;
+    height: 84px;
+    margin: 0 auto 14px;
+    border-radius: 20px;
+}
 .auth-title { text-align: center; margin-bottom: 24px; font-size: 24px; }
 
 .auth-tabs { display: flex; gap: 8px; margin-bottom: 20px; }
