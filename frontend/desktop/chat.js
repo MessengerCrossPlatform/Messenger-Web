@@ -142,6 +142,9 @@ export const Chat = {
         document.addEventListener("messenger:message-reactions", (event) => {
             MessageActions.onMessageReactions(event.detail || {});
         });
+        document.addEventListener("messenger:open-sender", (event) => {
+            this.openSenderProfile(event.detail || {});
+        });
 
         Realtime.connect(
             (msg) => this.onIncoming(msg),
@@ -179,9 +182,11 @@ export const Chat = {
         return {
             ...MessageActions.messageOptions(),
             // В группе и канале подписываем чужие сообщения отправителем
-            // или названием канала
+            // или названием канала. Переход в профиль — только в группе:
+            // подпись канала ведёт на канал, а не на аккаунт владельца.
             showSender: this.chatType === "group" || this.chatType === "channel",
-            showSenderForMine: this.chatType === "channel"
+            showSenderForMine: this.chatType === "channel",
+            senderClickable: this.chatType === "group"
         };
     },
 
@@ -536,6 +541,17 @@ export const Chat = {
         stopAllVoicePlayback();
         document.getElementById("messages").innerHTML = "";
         document.getElementById("chat-title").textContent = "";
+    },
+
+    // Клик по нику автора в группе: показываем его профиль в боковой панели.
+    // Панели группы и канала взаимоисключающие с профилем собеседника.
+    openSenderProfile({ user_id, nickname } = {}) {
+        const userId = Number(user_id);
+        if (!Number.isInteger(userId) || userId <= 0) return;
+        if (userId === Session.userId()) return;
+        if (GroupInfo.isOpen()) GroupInfo.close();
+        if (ChannelInfo.isOpen()) ChannelInfo.close();
+        PeerInfo.openById(userId, { nickname: nickname || "" });
     },
 
     updateInfoButton() {

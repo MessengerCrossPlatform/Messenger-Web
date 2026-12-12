@@ -9,6 +9,26 @@
     position: relative;
 }
 
+/* Ник автора в группе — кнопка перехода в профиль. Внешний вид остаётся
+   как у обычной подписи, добавляется только подчёркивание при наведении. */
+.message-sender-link {
+    display: inline-block;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.message-sender-link:hover,
+.message-sender-link:focus-visible,
+.message-sender-link:active {
+    background: none;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 .message-select {
     position: absolute;
     top: -6px;

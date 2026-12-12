@@ -367,6 +367,30 @@ function createImageView(url, className, alt = "Изображение") {
     return image;
 }
 
+// Ник автора в группе: кнопка открывает профиль, обычный div — в остальных
+// случаях. Клик не должен всплывать до пузыря и открывать меню сообщения.
+function createSenderLabel(msg, options) {
+    const nickname = msg.sender_nickname || "Пользователь";
+    if (!options.senderClickable) {
+        return UI.el("div", options.classes.sender, nickname);
+    }
+
+    const button = UI.el("button", options.classes.sender + " message-sender-link", nickname);
+    button.type = "button";
+    button.title = "Открыть профиль";
+    button.setAttribute("aria-label", `Открыть профиль ${nickname}`);
+    button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        document.dispatchEvent(new CustomEvent("messenger:open-sender", {
+            detail: {
+                user_id: msg.sender_id,
+                nickname
+            }
+        }));
+    });
+    return button;
+}
+
 export function renderMessage(msg, options) {
     const mine = msg.sender_id === Session.userId();
     const row = UI.el("div", options.classes.row + (mine ? " mine" : ""));
@@ -405,9 +429,7 @@ export function renderMessage(msg, options) {
             && msg.sender_nickname
             && (!mine || options.showSenderForMine)
         ) {
-            bubble.appendChild(
-                UI.el("div", options.classes.sender, msg.sender_nickname)
-            );
+            bubble.appendChild(createSenderLabel(msg, options));
         }
 
         if (msg.forwarded_from_nickname) {

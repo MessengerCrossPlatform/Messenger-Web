@@ -38,7 +38,24 @@ export const PeerInfo = {
             // Собеседник мог удалить аккаунт — покажем то, что есть из списка чатов.
             user = null;
         }
-        this.render(user, { nickname, avatarUrl });
+        this.show(user, { nickname, avatarUrl });
+    },
+
+    // Профиль по id: нужен для перехода по нику автора в группе, где
+    // username может быть не под рукой, а sender_id уже есть в сообщении.
+    async openById(userId, { nickname = "", avatarUrl = "" } = {}) {
+        let user = null;
+        try {
+            user = await API.getUser(userId);
+        } catch (err) {
+            // Аккаунт мог быть удалён — покажем известный ник из сообщения.
+            user = null;
+        }
+        this.show(user, { nickname, avatarUrl });
+    },
+
+    show(user, fallback) {
+        this.render(user, fallback);
 
         this.panel.classList.add("open");
         this.panel.setAttribute("aria-hidden", "false");
