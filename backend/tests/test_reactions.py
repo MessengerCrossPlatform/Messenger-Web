@@ -49,6 +49,7 @@ def test_env(monkeypatch):
     monkeypatch.setattr(ws_router, "SessionLocal", testing_session)
     monkeypatch.setattr(push, "SessionLocal", testing_session)
     monkeypatch.setattr(push, "notify_new_message", lambda *args, **kwargs: None)
+    monkeypatch.setattr(push, "notify_message_reaction", lambda *args, **kwargs: None)
     app.dependency_overrides[get_db] = override_get_db
     events.manager.active.clear()
 
@@ -211,6 +212,65 @@ def test_group_chat_reactions_multiple_users_and_last_message_unchanged(test_env
     assert after_chat["last_message"] == m2["text"]
     assert after_chat["last_message"] == before_chat["last_message"]
     assert after_chat["last_message_at"] == before_chat["last_message_at"]
+
+
+def test_reaction_push_notifies_author_only_for_new_reaction(test_env, monkeypatch):
+    client, _ = test_env
+    calls: list[tuple] = []
+    monkeypatch.setattr(push, "notify_message_reaction", lambda *args: calls.append(args))
+
+    alice = register_and_login(client, "push_alice")
+    bob = register_and_login(client, "push_bob")
+    chat_id = client.post(
+        "/api/chats",
+        headers=auth(alice["access_token"]),
+        json={"username": bob["username"].lstrip("@")},
+    ).json()["id"]
+    msg = send(client, alice, chat_id, "Привет!")
+
+    # Реакция собеседника уведомляет автора сообщения.
+    assert react(client, bob, msg["id"], "👍").status_code == 200
+    assert calls == [([alice["user_id"]], chat_id, msg["id"], "push_bob", "👍", "Привет!")]
+
+    # Своя реакция на своё сообщение push не порождает.
+    assert react(client, alice, msg["id"], "🔥").status_code == 200
+    assert len(calls) == 1
+
+    # Снятие реакции тоже не уведомляет.
+    assert react(client, bob, msg["id"], "👍").status_code == 200
+    assert len(calls) == 1
+
+    # Повторная реакция и смена эмодзи — снова уведомление для автора.
+    assert react(client, bob, msg["id"], "❤️").status_code == 200
+    assert react(client, bob, msg["id"], "😂").status_code == 200
+    assert [call[4] for call in calls] == ["👍", "❤️", "😂"]
+    assert all(call[0] == [alice["user_id"]] for call in calls)
+
+
+def test_reaction_push_preview_for_media_message(test_env, monkeypatch):
+    client, _ = test_env
+    calls: list[tuple] = []
+    monkeypatch.setattr(push, "notify_message_reaction", lambda *args: calls.append(args))
+
+    alice = register_and_login(client, "media_alice")
+    bob = register_and_login(client, "media_bob")
+    chat_id = client.post(
+        "/api/chats",
+        headers=auth(alice["access_token"]),
+        json={"username": bob["username"].lstrip("@")},
+    ).json()["id"]
+
+    # Картинка без подписи: в уведомлении будет понятное описание.
+    upload = client.post(
+        "/api/messages/upload",
+        headers=auth(alice["access_token"]),
+        data={"chat_id": str(chat_id), "caption": ""},
+        files={"file": ("photo.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+    )
+    assert upload.status_code == 200, upload.text
+    msg_id = upload.json()["id"]
+    assert react(client, bob, msg_id, "🔥").status_code == 200
+    assert calls[-1][5] == "📷 Изображение"
 
 
 def test_channel_reactions_require_subscription_and_hide_authors(test_env):
