@@ -182,6 +182,21 @@ def toggle_message_reaction(
             [{"emoji": item.emoji, "count": item.count} for item in result.reactions],
         )
         background_tasks.add_task(events.publish, other_recipients, public_event)
+
+    # Push — только автору сообщения и только когда реакция появилась или
+    # сменилась. Снятие реакции не повод присылать уведомление.
+    if result.active_emoji:
+        author_id, preview = services.reaction_notification_target(db, result.message_id)
+        if author_id != current_user.id:
+            background_tasks.add_task(
+                push.notify_message_reaction,
+                [author_id],
+                result.chat_id,
+                result.message_id,
+                current_user.nickname,
+                result.active_emoji,
+                preview,
+            )
     return result
 
 

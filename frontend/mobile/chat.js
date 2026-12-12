@@ -176,6 +176,9 @@ export const MobileChat = {
         document.addEventListener("messenger:message-reactions", (event) => {
             MessageActions.onMessageReactions(event.detail || {});
         });
+        document.addEventListener("messenger:open-sender", (event) => {
+            this.openSenderProfile(event.detail || {});
+        });
 
         await this.loadTitle();
         await this.loadMessages();
@@ -193,9 +196,11 @@ export const MobileChat = {
         return {
             ...MessageActions.messageOptions(),
             // В группе и канале подписываем чужие сообщения отправителем
-            // или названием канала
+            // или названием канала. Переход в профиль — только в группе:
+            // подпись канала ведёт на канал, а не на аккаунт владельца.
             showSender: this.chatType === "group" || this.chatType === "channel",
-            showSenderForMine: this.chatType === "channel"
+            showSenderForMine: this.chatType === "channel",
+            senderClickable: this.chatType === "group"
         };
     },
 
@@ -455,7 +460,31 @@ export const MobileChat = {
             // Собеседник мог удалить аккаунт — покажем то, что есть из чата.
             user = null;
         }
-        this.renderPeerInfo(user);
+        this.showPeerInfo(user, {
+            nickname: document.getElementById("chat-title").textContent,
+            avatarUrl: this.peerAvatarUrl
+        });
+    },
+
+    // Профиль по id из сообщения группы: username может быть неизвестен,
+    // а sender_id сервер присылает вместе с каждым сообщением.
+    async openSenderProfile({ user_id, nickname } = {}) {
+        const userId = Number(user_id);
+        if (!Number.isInteger(userId) || userId <= 0) return;
+        if (userId === Session.userId()) return;
+
+        let user = null;
+        try {
+            user = await API.getUser(userId);
+        } catch (err) {
+            // Аккаунт мог быть удалён — показываем ник из сообщения.
+            user = null;
+        }
+        this.showPeerInfo(user, { nickname: nickname || "" });
+    },
+
+    showPeerInfo(user, { nickname = "", avatarUrl = "" } = {}) {
+        this.renderPeerInfo(user, { nickname, avatarUrl });
 
         const modal = document.getElementById("peer-info-modal");
         modal.classList.add("open");
@@ -463,14 +492,14 @@ export const MobileChat = {
         document.getElementById("peer-info-close").focus();
     },
 
-    renderPeerInfo(user) {
+    renderPeerInfo(user, { nickname = "", avatarUrl = "" } = {}) {
         const titleEl = document.getElementById("chat-title");
-        const nickname = (user && user.nickname) || titleEl.textContent || "Собеседник";
-        document.getElementById("peer-info-name").textContent = nickname;
+        const name = (user && user.nickname) || nickname || titleEl.textContent || "Собеседник";
+        document.getElementById("peer-info-name").textContent = name;
         UI.setAvatar(
             document.getElementById("peer-info-avatar"),
-            nickname,
-            (user && user.avatar_url) || this.peerAvatarUrl || null
+            name,
+            (user && user.avatar_url) || avatarUrl || null
         );
 
         const usernameEl = document.getElementById("peer-info-username");

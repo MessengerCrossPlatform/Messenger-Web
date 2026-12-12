@@ -316,15 +316,12 @@ def revoke_all_for_user(user_id: int) -> None:
         db.close()
 
 
-def notify_new_message(
-    recipient_ids: list[int],
-    chat_id: int,
-    sender_nickname: str | None,
-    text: str | None,
-    media_url: str | None,
-    message_id: int,
-) -> None:
-    """Отправляет push получателям сообщения (вызывается в фоне)."""
+def _dispatch_push(recipient_ids: list[int], title: str, body: str, payload: dict) -> None:
+    """Отправляет готовое уведомление на телефоны и в браузеры.
+
+    Общая часть для сообщений и реакций: получателей, тексты и данные
+    события формируют вызывающие функции.
+    """
     if not recipient_ids:
         return
 
@@ -360,16 +357,12 @@ def notify_new_message(
     if not tokens and not web_subscriptions:
         return
 
-    title = (sender_nickname or "Messenger").strip() or "Messenger"
-    body = (text or "").strip()
-    if media_url:
-        body = f"📷 {body}".strip()
-    if not body:
-        body = "Новое сообщение"
+    title = (title or "Messenger").strip() or "Messenger"
+    body = (body or "").strip() or "Новое уведомление"
     if len(body) > 140:
         body = body[:137].rstrip() + "…"
 
-    payload = {"chat_id": chat_id, "message_id": message_id, "title": title, "body": body}
+    payload = {**payload, "title": title, "body": body}
 
     invalid_ids: list[int] = []
     if access_token and project_id:
@@ -401,3 +394,64 @@ def notify_new_message(
             logger.warning("Не удалось удалить недействительные push-токены: %s", error)
         finally:
             cleanup.close()
+
+
+def notify_new_message(
+    recipient_ids: list[int],
+    chat_id: int,
+    sender_nickname: str | None,
+    text: str | None,
+    media_url: str | None,
+    message_id: int,
+) -> None:
+    """Отправляет push получателям сообщения (вызывается в фоне)."""
+    body = (text or "").strip()
+    if media_url:
+        body = f"📷 {body}".strip()
+    if not body:
+        body = "Новое сообщение"
+
+    _dispatch_push(
+        recipient_ids,
+        sender_nickname or "Messenger",
+        body,
+        {
+            "type": "message",
+            "chat_id": chat_id,
+            "message_id": message_id,
+        },
+    )
+
+
+def notify_message_reaction(
+    recipient_ids: list[int],
+    chat_id: int,
+    message_id: int,
+    actor_nickname: str | None,
+    emoji: str,
+    message_preview: str | None,
+) -> None:
+    """Сообщает автору, что другой пользователь поставил реакцию.
+
+    Вызывается только когда реакция появилась или сменилась: снятие
+    собственной реакции не должно присылать уведомление.
+    """
+    preview = " ".join((message_preview or "").split())
+    if len(preview) > 80:
+        preview = preview[:77].rstrip() + "…"
+
+    body = f"Поставил(а) реакцию {emoji} на ваше сообщение"
+    if preview:
+        body = f"{body}: «{preview}»"
+
+    _dispatch_push(
+        recipient_ids,
+        actor_nickname or "Пользователь",
+        body,
+        {
+            "type": "reaction",
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "emoji": emoji,
+        },
+    )

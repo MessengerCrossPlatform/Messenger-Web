@@ -2055,6 +2055,19 @@ def get_message_readers(
     )
 
 
+def reaction_notification_target(db: Session, message_id: int) -> tuple[int, str | None]:
+    """Автор сообщения и понятное превью для push о новой реакции."""
+    msg = _get_message(db, message_id)
+    preview = (msg.text or "").strip()
+    if msg.video_note_url:
+        preview = "📹 Видеосообщение"
+    elif msg.audio_url:
+        preview = "🎤 Голосовое сообщение"
+    elif message_media_urls(msg):
+        preview = f"📷 {preview}".strip() if preview else "📷 Изображение"
+    return msg.sender_id, preview or None
+
+
 def toggle_message_reaction(
     db: Session,
     user: models.User,
